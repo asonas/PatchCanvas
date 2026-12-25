@@ -10,7 +10,7 @@ manufacturer = "Exmp"
 [view]
 backend = "gpu"
 editor = "FngAdapter<Editor>"
-size = [1320, 820]
+size = [1280, 780]
 resizable = true
 min_size = [900, 560]
 max_size = [2600, 1700]
