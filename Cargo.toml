@@ -16,6 +16,7 @@ toml = { version = "1", features = ["preserve_order"] }
 alloc-check = ["ferritron/alloc-check"]
 
 [dev-dependencies]
+png = "=0.18.1"
 wgpu = { version = "=30.0.1", default-features = false }
 pollster = "=1.0.1"
 
