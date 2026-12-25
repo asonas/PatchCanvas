@@ -417,22 +417,10 @@ impl FngEditor for Editor {
             ..Default::default()
         };
         let regular = fonts.query(&query);
-        let mut bold = fonts.query(&FontQuery {
+        let bold = fonts.query(&FontQuery {
             weight: 700,
             ..query
         });
-        // CoreText can resolve a collection to its regular face when names are absent.
-        #[cfg(target_os = "macos")]
-        if fonts.get(bold.0[0]).is_some_and(|f| f.weight() < 600)
-            && let Ok(ids) = fonts.register_file("/System/Library/Fonts/Menlo.ttc")
-            && let Some(id) = ids.into_iter().find(|&id| {
-                fonts
-                    .get(id)
-                    .is_some_and(|f| f.weight() == 700 && !f.is_italic())
-            })
-        {
-            bold.0.insert(0, id);
-        }
         let mut editor = Self {
             fonts,
             regular,
