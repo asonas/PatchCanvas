@@ -386,6 +386,11 @@ impl Document {
         self.changed(&s, true);
         Ok(())
     }
+    pub fn report(&self, text: String, error: bool) {
+        let mut s = self.inner.lock().unwrap();
+        Self::notice(&mut s, text, error);
+        self.revision.fetch_add(1, Ordering::Release);
+    }
     pub fn on_change(&self, f: impl Fn(&str) + Send + 'static) {
         self.inner.lock().unwrap().listeners.push(Box::new(f));
     }

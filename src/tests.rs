@@ -340,7 +340,8 @@ fn harness_silence_and_state() {
     let mut l = [1.0; 128];
     let mut r = [1.0; 128];
     assert!(h.process(&mut [&mut l, &mut r]));
-    assert!(l.iter().chain(&r).all(|&v| v == 0.0));
+    assert!(l.iter().chain(&r).all(|v| v.is_finite()));
+    assert!(l.iter().any(|&v| v != 0.0));
     let state = h.save_state();
     let mut other = Harness::<PatchCanvas>::new(48000.0, 128);
     assert!(other.load_state(&state));

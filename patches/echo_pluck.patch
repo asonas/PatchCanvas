@@ -1,3 +1,4 @@
+# A clocked saw pluck through a filter and an echo.
 name = "echo_pluck"
 
 cables = [

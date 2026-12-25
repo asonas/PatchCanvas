@@ -1,0 +1,32 @@
+# The filter's output returns to the mixer, which makes a loop.
+name = "feedback_drone"
+
+cables = [
+  "osc.out -> mix.in1",
+  "mix.out -> filter.in",
+  "filter.out -> back.in",
+  "back.out -> mix.in2",
+  "filter.out -> out.left",
+]
+
+[modules.osc]
+type = "oscillator"
+frequency = 82.41
+amplitude = 0.2
+
+[modules.mix]
+type = "mixer"
+level_2 = 0.8
+
+[modules.filter]
+type = "filter"
+cutoff = 450
+resonance = 0.1
+
+[modules.back]
+type = "scale"
+amount = 0.7
+
+[modules.out]
+type = "output"
+level = -6

@@ -1,0 +1,35 @@
+# Pink noise through a slowly moving band-pass and a stereo reverb.
+name = "wind"
+
+cables = [
+  "noise.out -> filter.in",
+  "lfo.out -> filter.cutoff_cv",
+  "filter.out -> reverb.in",
+  "reverb.left -> out.left",
+  "reverb.right -> out.right",
+]
+
+[modules.noise]
+type = "noise"
+color = "pink"
+amplitude = 0.8
+
+[modules.lfo]
+type = "lfo"
+rate = 0.2
+depth = 2
+
+[modules.filter]
+type = "filter"
+mode = "bandpass"
+cutoff = 900
+resonance = 0.3
+
+[modules.reverb]
+type = "reverb"
+size = 0.8
+mix = 0.4
+
+[modules.out]
+type = "output"
+level = 6
