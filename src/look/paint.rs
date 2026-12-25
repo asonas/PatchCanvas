@@ -41,6 +41,28 @@ pub struct Place {
     oy: f64,
 }
 impl Place {
+    pub fn bounds(&self) -> Area {
+        area(self.x, self.y, self.w, self.b - self.y)
+    }
+    pub fn base(&self) -> Area {
+        area(self.x, self.top, self.w, self.b - self.top)
+    }
+    pub fn selection(&self) -> Area {
+        let pad = if self.zoom >= 0.5 { 7 } else { 4 };
+        area(
+            self.x - pad,
+            self.y - 1,
+            self.w + 2 * pad,
+            self.b - self.y + 5,
+        )
+    }
+    pub fn module(module: &crate::patch::Module, origin: (f64, f64), zoom: f64) -> Self {
+        Self::new(
+            origin.0 + module.at[0] as f64 * zoom / 2.0,
+            origin.1 + module.at[1] as f64 * zoom / 2.0,
+            zoom,
+        )
+    }
     pub fn new(x: f64, y: f64, zoom: f64) -> Self {
         let (a, r) = (rounded(x), rounded(x + TILE as f64 * zoom));
         Self {
@@ -442,7 +464,7 @@ impl Painter<'_> {
             .rect(bx.x + 1, bx.b - 1 - lip, bx.w - 2, lip, FACE_LO);
         let icons = z >= 0.72;
         let texts = z >= 1.6;
-        if spec.kind == "sequencer" {
+        if spec.kind == "sequencer" && z >= 0.4 {
             let steps = tile
                 .values
                 .first()

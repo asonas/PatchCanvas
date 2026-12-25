@@ -15,11 +15,13 @@ cables = [
 
 [modules.clock]
 type = "clock"
+at = [0, 92]
 rate = 4
 width = 0.3
 
 [modules.seq]
 type = "sequencer"
+at = [208, 0]
 steps = 4
 step_2 = 7
 step_3 = 12
@@ -27,11 +29,13 @@ step_4 = 3
 
 [modules.osc]
 type = "oscillator"
+at = [416, 0]
 frequency = 110
 amplitude = 0.3
 
 [modules.env]
 type = "adsr_envelope"
+at = [208, 184]
 attack = 0.002
 decay = 0.08
 sustain = 0.1
@@ -39,17 +43,21 @@ release = 0.06
 
 [modules.sweep]
 type = "scale"
+at = [416, 184]
 amount = 4
 
 [modules.filter]
 type = "filter"
+at = [624, 92]
 cutoff = 200
 resonance = 0.7
 
 [modules.vca]
 type = "vca"
+at = [832, 92]
 gain = 0
 
 [modules.out]
 type = "output"
+at = [1040, 92]
 level = -2

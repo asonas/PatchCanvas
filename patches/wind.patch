@@ -11,25 +11,30 @@ cables = [
 
 [modules.noise]
 type = "noise"
+at = [0, 0]
 color = "pink"
 amplitude = 0.8
 
 [modules.lfo]
 type = "lfo"
+at = [0, 184]
 rate = 0.2
 depth = 2
 
 [modules.filter]
 type = "filter"
+at = [208, 92]
 mode = "bandpass"
 cutoff = 900
 resonance = 0.3
 
 [modules.reverb]
 type = "reverb"
+at = [416, 92]
 size = 0.8
 mix = 0.4
 
 [modules.out]
 type = "output"
+at = [624, 92]
 level = 6

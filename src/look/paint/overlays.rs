@@ -1,5 +1,22 @@
 use super::*;
 impl Painter<'_> {
+    pub fn text_caret(&mut self, text: &str, at: usize, a: Area, offset: (i32, i32), all: bool) {
+        let (dx, dy) = offset;
+        self.screen.rect(
+            a.x + dx + art::width(text) + 1,
+            a.y + dy,
+            1,
+            a.h - 2 * dy,
+            if all { Ramp::Gate.shade(4) } else { BRIGHT },
+        );
+        self.screen.rect(
+            a.x + dx + art::width(&text[..at]) + 1,
+            a.y + dy,
+            1,
+            a.h - 2 * dy,
+            Ramp::Gate.shade(2),
+        );
+    }
     pub fn ants(&mut self, a: Area) {
         self.border(a, true, Ramp::Gate.shade(2));
     }
@@ -28,11 +45,8 @@ impl Painter<'_> {
         }
     }
     pub fn chosen(&mut self, bx: Place) -> [Area; 2] {
-        let pad = if self.zoom >= 0.5 { 7 } else { 4 };
-        let a = bx.x - pad;
-        let b = bx.y - 1;
-        let w = bx.w + 2 * pad;
-        self.ants(area(a, b, w, bx.b - bx.y + 5));
+        let Area { x: a, y: b, w, h } = bx.selection();
+        self.ants(area(a, b, w, h));
         let buttons = [
             area(a + w - 39, b - 19, 19, 18),
             area(a + w - 19, b - 19, 19, 18),

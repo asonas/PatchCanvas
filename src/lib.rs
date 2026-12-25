@@ -12,7 +12,8 @@ pub use ferritron_graph;
 
 use document::Document;
 use editor::Editor;
-use ferritron::{gpu_view::FngAdapter, prelude::*};
+use ferritron::prelude::*;
+use look::view::DotView;
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering},

@@ -9,7 +9,7 @@ subtype = "PtCv"
 manufacturer = "Exmp"
 [view]
 backend = "gpu"
-editor = "FngAdapter<Editor>"
+editor = "DotView<Editor>"
 size = [1280, 780]
 resizable = true
 min_size = [900, 560]

@@ -13,17 +13,20 @@ cables = [
 
 [modules.osc]
 type = "oscillator"
+at = [0, 0]
 waveform = "saw"
 frequency = 220.0
 amplitude = 0.25
 
 [modules.clock]
 type = "clock"
+at = [0, 184]
 rate = 2.0
 width = 0.25
 
 [modules.lfo]
 type = "lfo"
+at = [0, 368]
 rate = 0.5
 waveform = "sine"
 depth = 1.0
@@ -31,12 +34,14 @@ offset = 0.0
 
 [modules.filter]
 type = "filter"
+at = [208, 92]
 mode = "lowpass"
 cutoff = 800.0
 resonance = 0.4
 
 [modules.env]
 type = "adsr_envelope"
+at = [208, 276]
 attack = 0.005
 decay = 0.12
 sustain = 0.25
@@ -44,14 +49,17 @@ release = 0.15
 
 [modules.vca]
 type = "vca"
+at = [416, 184]
 gain = 0.0
 
 [modules.delay]
 type = "delay"
+at = [624, 184]
 time = 0.22
 feedback = 0.35
 mix = 0.35
 
 [modules.out]
 type = "output"
+at = [832, 184]
 level = 0.0

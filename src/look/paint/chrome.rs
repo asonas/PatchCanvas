@@ -17,7 +17,7 @@ pub enum HeaderKey {
     Help,
 }
 impl HeaderKey {
-    fn name(self, night: bool, discard: bool) -> &'static str {
+    pub(crate) fn name(self, night: bool, discard: bool) -> &'static str {
         match self {
             Self::New => {
                 if discard {
@@ -26,7 +26,13 @@ impl HeaderKey {
                     "new"
                 }
             }
-            Self::Open => "open",
+            Self::Open => {
+                if discard {
+                    "bin"
+                } else {
+                    "open"
+                }
+            }
             Self::Save => "save",
             Self::Reload => "reload",
             Self::Keep => "keep",
@@ -50,10 +56,12 @@ impl HeaderKey {
 pub struct Header<'a> {
     pub name: &'a str,
     pub level: [f64; 2],
+    pub peaks: Option<[f64; 2]>,
     pub dirty: bool,
     pub disk: bool,
     pub run: bool,
     pub discard: bool,
+    pub discard_open: bool,
     pub undo: bool,
     pub redo: bool,
     pub hot: Option<HeaderKey>,
@@ -66,10 +74,12 @@ impl Default for Header<'_> {
         Self {
             name: "",
             level: [0.6, 0.56],
+            peaks: None,
             dirty: false,
             disk: false,
             run: true,
             discard: false,
+            discard_open: false,
             undo: true,
             redo: false,
             hot: None,
@@ -95,6 +105,14 @@ impl Default for Footer<'_> {
             value: "",
             typed: None,
         }
+    }
+}
+impl Footer<'_> {
+    pub fn areas(w: i32, h: i32) -> ([Area; 8], Area) {
+        let y = h - BOTTOM;
+        let knobs = std::array::from_fn(|i| area(LEFT + 3 + i as i32 * 31, y + 4, 30, BOTTOM - 6));
+        let x = LEFT + 3 + 8 * 31 + 7;
+        (knobs, area(x + 17, y + 8, w - x - 22, 17))
     }
 }
 impl Painter<'_> {
@@ -146,7 +164,10 @@ impl Painter<'_> {
                    c: u8,
                    areas: &mut Vec<_>| {
             p.button(
-                k.name(head.night, head.discard),
+                k.name(
+                    head.night,
+                    head.discard && (k == HeaderKey::Open) == head.discard_open,
+                ),
                 a,
                 if !on {
                     Press::Off
@@ -171,7 +192,10 @@ impl Painter<'_> {
                 area(x, 2, 19, 18),
                 true,
                 false,
-                if k == HeaderKey::New && head.discard {
+                if head.discard
+                    && (k == HeaderKey::Open) == head.discard_open
+                    && matches!(k, HeaderKey::New | HeaderKey::Open)
+                {
                     Ramp::Gate.shade(2)
                 } else {
                     ICON
@@ -318,6 +342,12 @@ impl Painter<'_> {
                     if on { col } else { PANEL_LO },
                 );
             }
+            if let Some(peaks) = head.peaks
+                && peaks[c] > 0.0
+            {
+                let at = (peaks[c] * (cells * 4) as f64).min((cells * 4 - 1) as f64) as i32;
+                self.screen.rect(x + at, 4 + c as i32 * 8, 1, 6, ICON);
+            }
         }
         x += cells * 4 + 6;
         if !tight {
@@ -396,13 +426,12 @@ impl Painter<'_> {
     pub fn footer(&mut self, foot: &Footer<'_>) -> ([Area; 8], Area) {
         let w = self.screen.w;
         let y = self.screen.h - BOTTOM;
-        let mut areas = [Area::default(); 8];
+        let (areas, name_area) = Footer::areas(w, self.screen.h);
         self.screen.rect(LEFT, y, w - LEFT, BOTTOM, PANEL);
         self.screen.rect(LEFT, y, w - LEFT, 1, INK);
         self.screen.rect(LEFT, y + 1, w - LEFT, 1, PANEL_HI);
-        for (i, a) in areas.iter_mut().enumerate() {
-            let x = LEFT + 3 + i as i32 * 31;
-            *a = area(x, y + 4, 30, BOTTOM - 6);
+        for (i, a) in areas.iter().enumerate() {
+            let x = a.x;
             self.screen.rect(x, y + 4, 30, BOTTOM - 6, PANEL_LO);
             self.screen.rect(x + 1, y + 5, 28, BOTTOM - 8, PANEL);
             solids::knob(&State {
@@ -413,13 +442,12 @@ impl Painter<'_> {
             self.screen
                 .icon(&format!("pips_{}", i + 1), x + 2, y + 6, ICON, QUIET);
         }
-        let x = LEFT + 3 + 8 * 31 + 7;
+        let x = name_area.x - 17;
         self.screen.rect(x - 4, y + 5, 1, BOTTOM - 8, PANEL_LO);
         if let Some(icon) = foot.icon {
             self.screen
                 .centred(icon, area(x, y + 2, 15, BOTTOM - 3), ICON, QUIET);
         }
-        let name_area = area(x + 17, y + 8, w - x - 22, 17);
         if let Some(typed) = foot.typed {
             self.screen.rect(x + 17, y + 8, w - x - 22, 17, INK);
             self.screen.rect(x + 18, y + 9, w - x - 24, 15, BRIGHT);

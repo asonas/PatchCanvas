@@ -133,6 +133,12 @@ struct RunCache {
 }
 thread_local! {
     static RUNS: std::cell::RefCell<RunCache> = std::cell::RefCell::new(RunCache { entries: VecDeque::new(), fonts: Fonts::new(), renderer: CpuRenderer::new() });
+    #[cfg(test)]
+    static FONT_READS: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
+}
+#[cfg(test)]
+pub(crate) fn font_reads() -> usize {
+    FONT_READS.get()
 }
 fn run(text: &str) -> Arc<Sprite> {
     RUNS.with_borrow_mut(|cache| {
@@ -142,6 +148,8 @@ fn run(text: &str) -> Arc<Sprite> {
             cache.entries.push_back(item);
             return sprite;
         }
+        #[cfg(test)]
+        FONT_READS.set(FONT_READS.get() + 1);
         let font = cache.fonts.query(&FontQuery {
             families: &["Hiragino Sans"],
             generic: Generic::SansSerif,

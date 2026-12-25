@@ -34,7 +34,7 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let usage = "usage: patch-tool check FILE | render FILE OUT [--seconds N] [--rate N] [--note KEY@START+DURATION] [--macro N=VALUE] | icon OUT.png [SIZE] | modules";
+    let usage = "usage: patch-tool picture FILE OUT.png [--size WxH] [--scale N] [--night] [--seconds S] [--select ID] | check FILE | render FILE OUT [--seconds N] [--rate N] [--note KEY@START+DURATION] [--macro N=VALUE] | icon OUT.png [SIZE] | modules";
     match args.first().map(String::as_str) {
         Some("icon") if (2..=3).contains(&args.len()) => {
             let size = args
@@ -43,6 +43,39 @@ fn run() -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             let image = icon(size)?;
             image.save_png(&args[1]).map_err(|e| e.to_string())?;
+        }
+        Some("picture") if args.len() >= 3 => {
+            use patch_canvas::editor::picture::{self, Options};
+            let mut options = Options::default();
+            let mut j = 3;
+            while j < args.len() {
+                if args[j] == "--night" {
+                    options.night = true;
+                    j += 1;
+                    continue;
+                }
+                let value = args.get(j + 1).ok_or(usage)?;
+                match args[j].as_str() {
+                    "--size" => {
+                        let (w, h) = value.split_once('x').ok_or("size requires WxH")?;
+                        options.size = (
+                            w.parse().map_err(|_| "invalid width")?,
+                            h.parse().map_err(|_| "invalid height")?,
+                        );
+                    }
+                    "--scale" => options.scale = number(value)?,
+                    "--seconds" => options.seconds = number(value)?,
+                    "--select" => options.select = Some(value.clone()),
+                    _ => return Err(usage.into()),
+                }
+                j += 2;
+            }
+            let elapsed = picture::render(
+                std::path::Path::new(&args[1]),
+                std::path::Path::new(&args[2]),
+                &options,
+            )?;
+            println!("frame {:.3} ms", elapsed.as_secs_f64() * 1000.0);
         }
         Some("modules") if args.len() == 1 => {
             println!(

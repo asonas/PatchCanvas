@@ -12,15 +12,18 @@ cables = [
 
 [modules.midi]
 type = "midi_input"
+at = [0, 92]
 glide = 0.04
 
 [modules.osc]
 type = "oscillator"
+at = [208, 0]
 waveform = "square"
 amplitude = 0.3
 
 [modules.env]
 type = "adsr_envelope"
+at = [208, 184]
 attack = 0.01
 decay = 0.1
 sustain = 0.65
@@ -28,12 +31,15 @@ release = 0.12
 
 [modules.filter]
 type = "filter"
+at = [416, 92]
 cutoff = 1800
 
 [modules.vca]
 type = "vca"
+at = [624, 92]
 gain = 0
 
 [modules.out]
 type = "output"
+at = [832, 92]
 level = -3

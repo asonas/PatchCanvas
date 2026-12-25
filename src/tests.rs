@@ -189,14 +189,14 @@ fn geometry_and_arrangement() {
     let p = echo();
     let osc = p.module("osc").unwrap();
     assert_eq!(osc.at, [0.0, 0.0]);
-    assert_eq!(layout::size(osc.spec), [180.0, 97.0]);
-    assert_eq!(p.module("clock").unwrap().at[1], 133.0);
-    for (id, x) in [("filter", 256.0), ("vca", 512.0), ("delay", 768.0)] {
+    assert_eq!(layout::size(osc.spec), [144.0, 136.0]);
+    assert_eq!(p.module("clock").unwrap().at[1], 184.0);
+    for (id, x) in [("filter", 208.0), ("vca", 416.0), ("delay", 624.0)] {
         assert_eq!(p.module(id).unwrap().at[0], x);
     }
     let b = layout::bounds(&p).unwrap();
     let center = b[1] + b[3] / 2.0;
-    for x in [0.0, 256.0, 512.0, 768.0, 1024.0] {
+    for x in [0.0, 208.0, 416.0, 624.0, 832.0] {
         let column = Patch {
             name: String::new(),
             modules: p.modules.iter().filter(|m| m.at[0] == x).cloned().collect(),

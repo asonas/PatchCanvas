@@ -11,22 +11,27 @@ cables = [
 
 [modules.osc]
 type = "oscillator"
+at = [0, 92]
 frequency = 82.41
 amplitude = 0.2
 
 [modules.mix]
 type = "mixer"
+at = [208, 92]
 level_2 = 0.8
 
 [modules.filter]
 type = "filter"
+at = [416, 92]
 cutoff = 450
 resonance = 0.1
 
 [modules.back]
 type = "scale"
+at = [624, 0]
 amount = 0.7
 
 [modules.out]
 type = "output"
+at = [624, 184]
 level = -6

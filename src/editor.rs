@@ -6,8 +6,8 @@ use crate::{
     patch::*,
 };
 use ferritron::gpu_view::{
-    Button, Cursor, FileDialog, FileRequest, FngEditor, Input, Key, Modifiers, RedrawHandle, Ui,
-    fng::*,
+    Button, Cursor, FileDialog, FileRequest, Input, Key, Modifiers, RedrawHandle, Ui,
+    fng::{Point, Rect},
 };
 use std::{
     cell::Cell,
@@ -15,24 +15,24 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod files;
+mod geometry;
 mod interaction;
-pub mod live;
+mod live;
+pub mod picture;
+mod status;
+use crate::look::{
+    paint::{BOTTOM, Floor, LEFT, Place, TALL, TILE, TOP},
+    palette::{DAY, NIGHT, Palette},
+    screen::{Area, Screen},
+    view::{DotEditor, Grid},
+};
+use live::Live;
 mod paint;
 #[cfg(test)]
 mod tests;
 
-const BG: u32 = 0x0c0f11;
-const PANEL: u32 = 0x161618;
-const BORDER: u32 = 0x26292d;
-const TITLE: u32 = 0xdbdee0;
-const LABEL: u32 = 0x85888b;
-const VALUE: u32 = 0xc4c6c8;
-const RED: u32 = 0xdf3841;
-const SCROLL_POINTS: f32 = if cfg!(target_os = "macos") {
-    10.0
-} else {
-    40.0
-};
+const SCROLL_POINTS: f32 = if cfg!(target_os = "macos") { 5.0 } else { 20.0 };
 
 #[derive(Clone, Debug, PartialEq)]
 struct Socket {
@@ -53,13 +53,15 @@ enum Action {
     Host(&'static str, Rect),
     Add(&'static str),
     Rename(String),
-    Value(String, usize),
-    Slider(String, usize, Rect),
     Choice(String, usize, usize),
     Disconnect(Cable),
     Duplicate,
     Delete,
     Zoom,
+    Arrange,
+    Theme,
+    Help,
+    Dismiss,
 }
 
 struct Hit {
@@ -81,18 +83,15 @@ enum Drag {
     Value {
         id: String,
         param: usize,
-        last_y: f32,
+        last: Point,
         unit: f32,
         moved: bool,
-    },
-    Slider {
-        id: String,
-        param: usize,
-        track: Rect,
     },
     Host {
         key: &'static str,
         track: Rect,
+        last: Point,
+        unit: f64,
     },
     Cable {
         fixed: Socket,
@@ -115,14 +114,10 @@ struct Typing {
     caret: usize,
     select_all: bool,
     rect: Rect,
-    inspector: bool,
     spec: &'static ModuleSpec,
 }
 
 pub struct Editor {
-    fonts: Fonts,
-    regular: FontChain,
-    bold: FontChain,
     shared: Option<Arc<Shared>>,
     redraw: RedrawHandle,
     snapshot: Option<Snapshot>,
@@ -138,10 +133,6 @@ pub struct Editor {
     typing: Option<Typing>,
     hits: Vec<Hit>,
     gesture_before: Option<Arc<Patch>>,
-    left_scroll: f32,
-    right_scroll: f32,
-    left_height: f32,
-    right_height: f32,
     notice: Option<Notice>,
     confirm: Option<(bool, u64)>,
     kept_disk: Option<u64>,
@@ -149,9 +140,20 @@ pub struct Editor {
     run: bool,
     peaks: [f32; 2],
     bars: [f32; 2],
-    meter_time: Instant,
+    meter_time: Duration,
+    load: f32,
     revision: Cell<u64>,
     last_size: [f32; 2],
+    live: Live,
+    floor: Floor,
+    night: bool,
+    sheet: bool,
+    choices: Option<(String, usize)>,
+    dismissed: Option<Notice>,
+    changed: bool,
+    started: Instant,
+    host_values: [f64; 10],
+    frame_time: Option<Duration>,
 }
 
 impl Editor {
@@ -169,50 +171,13 @@ impl Editor {
         }
     }
 
-    fn controls(&self, ui: &Ui) -> Vec<&'static str> {
-        let mut lines = vec![
-            Self::message(ui, "Drag background: pan", "背景をドラッグ: 移動"),
-            Self::message(ui, "Shift + drag: select", "Shift + ドラッグ: 範囲選択"),
-            Self::message(
-                ui,
-                "Cmd/Ctrl + wheel: zoom",
-                "Cmd/Ctrl + スクロール: 拡大縮小",
-            ),
-            Self::message(
-                ui,
-                "F: fit   Cmd/Ctrl+0: 100%",
-                "F: 全体表示  Cmd/Ctrl+0: 100%",
-            ),
-            Self::message(ui, "Delete: remove", "Delete: 削除"),
-            Self::message(ui, "Cmd/Ctrl+D: duplicate", "Cmd/Ctrl+D: 複製"),
-            Self::message(ui, "Cmd/Ctrl+Z: undo", "Cmd/Ctrl+Z: 取り消し"),
-        ];
-        if self.standalone() {
-            lines.extend([
-                Self::message(ui, "Cmd/Ctrl+S: save", "Cmd/Ctrl+S: 保存"),
-                Self::message(
-                    ui,
-                    "Shift+Cmd/Ctrl+S: save as",
-                    "Shift+Cmd/Ctrl+S: 別名で保存",
-                ),
-                Self::message(ui, "Cmd/Ctrl+O: open", "Cmd/Ctrl+O: 開く"),
-                Self::message(ui, "Space: toggle RUN", "Space: RUN 切り替え"),
-            ]);
-        }
-        lines
-    }
-
     fn canvas(ui: &Ui) -> Rect {
-        let (left, right) = if ui.width() < 1100.0 {
-            (180.0, 230.0)
-        } else {
-            (220.0, 270.0)
-        };
+        let g = Grid::of(ui);
         Rect::new(
-            left,
-            56.0,
-            (ui.width() as f32 - left - right).max(1.0),
-            (ui.height() as f32 - 56.0).max(1.0),
+            LEFT as f32,
+            TOP as f32,
+            (g.w - LEFT).max(1) as f32,
+            (g.h - TOP - BOTTOM).max(1) as f32,
         )
     }
 
@@ -220,6 +185,7 @@ impl Editor {
         (p - self.pan) * (1.0 / self.zoom)
     }
 
+    #[cfg(test)]
     fn screen(&self, p: Point) -> Point {
         self.pan + p * self.zoom
     }
@@ -227,11 +193,11 @@ impl Editor {
     fn fit(&mut self, patch: &Patch, ui: &Ui, initial: bool) {
         let c = Self::canvas(ui);
         if let Some([x, y, w, h]) = layout::bounds(patch) {
-            self.zoom = ((c.w - 48.0) / w)
-                .min((c.h - 48.0) / h)
-                .clamp(if initial { 0.6 } else { 0.25 }, 1.0);
+            self.zoom = ((c.w - 24.0) / w)
+                .min((c.h - 24.0) / h)
+                .clamp(if initial { 0.4 } else { 0.25 }, 1.0);
             self.pan = Point::new(
-                c.x + 24.0 - x * self.zoom,
+                c.center().x - (x + w / 2.0) * self.zoom,
                 c.center().y - (y + h / 2.0) * self.zoom,
             );
         } else {
@@ -258,6 +224,7 @@ impl Editor {
             .as_ref()
             .is_none_or(|v| v.revision != s.document.revision())
         {
+            self.changed = true;
             let snap = s.document.snapshot();
             self.feedback = snap.patch.feedback_cables();
             self.selected.retain(|id| snap.patch.module(id).is_some());
@@ -280,74 +247,15 @@ impl Editor {
         self.run = ui.value("run") >= 0.5;
     }
 
-    fn socket_at(patch: &Patch, socket: &Socket) -> Option<Point> {
-        let m = patch.module(&socket.port.module)?;
-        let at = if socket.output {
-            layout::output_at(m, socket.port.port)
-        } else {
-            layout::input_at(m, socket.port.port)
-        };
-        Some(Point::new(at[0], at[1]))
-    }
-
-    fn port_hit(
-        &self,
-        patch: &Patch,
-        point: Point,
-        radius: f32,
-        direction: Option<bool>,
-    ) -> Option<Socket> {
-        let mut best = radius;
-        let mut found = None;
-        for m in patch.modules.iter().rev() {
-            for output in [false, true] {
-                if direction.is_some_and(|d| d != output) {
-                    continue;
-                }
-                let ports = if output {
-                    m.spec.outputs
-                } else {
-                    m.spec.inputs
-                };
-                for i in 0..ports.len() {
-                    let at = if output {
-                        layout::output_at(m, i)
-                    } else {
-                        layout::input_at(m, i)
-                    };
-                    let p = self.screen(Point::new(at[0], at[1]));
-                    let d = (p - point).length();
-                    if d <= best {
-                        best = d;
-                        found = Some((m.id.as_str(), i, output));
-                    }
-                }
-            }
-        }
-        found.map(|(module, port, output)| Socket {
-            port: Port {
-                module: module.into(),
-                port,
-            },
-            output,
-        })
-    }
-
-    fn node_hit<'a>(&self, patch: &'a Patch, point: Point) -> Option<&'a Module> {
-        let p = self.world(point);
-        patch
-            .modules
-            .iter()
-            .rev()
-            .find(|m| node_rect(m).contains(p))
-    }
-
     fn target(&self, patch: &Patch, fixed: &Socket) -> Option<Socket> {
-        if let Some(port) = self.port_hit(patch, self.pointer, 16.0, Some(!fixed.output)) {
+        if let Some(port) = self.port_hit(patch, self.pointer, 9.0, Some(!fixed.output)) {
             return Some(port);
         }
         // A wrong-direction socket must not fall through to the node body.
-        if self.port_hit(patch, self.pointer, 10.0, None).is_some() {
+        if self
+            .port_hit(patch, self.pointer, self.port_radius(), None)
+            .is_some()
+        {
             return None;
         }
         let m = self.node_hit(patch, self.pointer)?;
@@ -380,52 +288,32 @@ impl Editor {
         let Some(s) = &self.shared else {
             return;
         };
-        let spec = crate::catalogue::spec(kind).unwrap();
-        let mut pos = at - Point::new(layout::WIDTH / 2.0, layout::size(spec)[1] / 2.0);
+        let mut pos = at - Point::new(TILE as f32 / 2.0, TALL as f32 / 2.0);
         let p = s.document.snapshot().patch;
-        for _ in 0..p.modules.len() + 1 {
-            if !p.modules.iter().any(|m| {
-                node_rect(m)
-                    .intersect(&Rect::new(
-                        pos.x,
-                        pos.y,
-                        layout::WIDTH,
-                        layout::size(spec)[1],
-                    ))
-                    .w
-                    > 0.0
-            }) {
+        loop {
+            let candidate = Rect::new(pos.x, pos.y, TILE as f32, TALL as f32);
+            if !p
+                .modules
+                .iter()
+                .any(|m| !node_rect(m).intersect(&candidate).is_empty())
+            {
                 break;
             }
             pos = pos + Point::new(24.0, 24.0);
         }
-        let id = s.document.edit(|p| p.add(kind, [pos.x, pos.y]));
+        let id = s
+            .document
+            .edit(|p| p.add(kind, [pos.x.round() * 2.0, pos.y.round() * 2.0]));
         self.last_selected = Some(id.clone());
         self.selected = vec![id];
         self.cable = None;
-        self.right_scroll = 0.0;
         self.refresh(ui);
     }
 }
 
-impl FngEditor for Editor {
-    fn new(ui: &Ui) -> Self {
-        let mut fonts = Fonts::new();
-        let query = FontQuery {
-            families: &["Menlo"],
-            generic: Generic::Monospace,
-            language: Some("ja"),
-            ..Default::default()
-        };
-        let regular = fonts.query(&query);
-        let bold = fonts.query(&FontQuery {
-            weight: 700,
-            ..query
-        });
+impl Editor {
+    fn with_theme(ui: &Ui, night: bool) -> Self {
         let mut editor = Self {
-            fonts,
-            regular,
-            bold,
             shared: None,
             redraw: ui.redraw_handle(),
             snapshot: None,
@@ -441,10 +329,6 @@ impl FngEditor for Editor {
             typing: None,
             hits: Vec::with_capacity(128),
             gesture_before: None,
-            left_scroll: 0.0,
-            right_scroll: 0.0,
-            left_height: 0.0,
-            right_height: 0.0,
             notice: None,
             confirm: None,
             kept_disk: None,
@@ -452,50 +336,74 @@ impl FngEditor for Editor {
             run: false,
             peaks: [0.0; 2],
             bars: [0.0; 2],
-            meter_time: Instant::now(),
+            meter_time: Duration::ZERO,
+            load: 0.0,
             revision: Cell::new(0),
-            last_size: [ui.width() as f32, ui.height() as f32],
+            last_size: [Grid::of(ui).w as f32, Grid::of(ui).h as f32],
+            live: Live::new(),
+            floor: Floor::default(),
+            night,
+            sheet: false,
+            choices: None,
+            dismissed: None,
+            changed: true,
+            started: Instant::now(),
+            host_values: [f64::NAN; 10],
+            frame_time: None,
         };
         editor.refresh(ui);
         editor
     }
+}
 
-    fn background(&self) -> Color {
-        Color::hex(BG)
+impl DotEditor for Editor {
+    fn new(ui: &Ui) -> Self {
+        Self::with_theme(ui, Self::load_theme(ui))
     }
 
-    fn draw(&mut self, scene: &mut Scene, ui: &Ui) {
-        let size = [ui.width() as f32, ui.height() as f32];
-        if size != self.last_size {
-            if self.fitted {
-                let (l, r) = if self.last_size[0] < 1100.0 {
-                    (180.0, 230.0)
-                } else {
-                    (220.0, 270.0)
-                };
-                let old = Point::new(
-                    (l + self.last_size[0] - r) * 0.5,
-                    (56.0 + self.last_size[1]) * 0.5,
+    fn palette(&self) -> &'static Palette {
+        if self.night { &NIGHT } else { &DAY }
+    }
+
+    fn draw(&mut self, screen: &mut Screen, ui: &Ui) {
+        let size = [screen.w as f32, screen.h as f32];
+        let resized = size != self.last_size;
+        if resized && self.fitted {
+            self.pan = self.pan
+                + Point::new(
+                    (size[0] - self.last_size[0]) / 2.0,
+                    (size[1] - self.last_size[1]) / 2.0,
                 );
-                self.pan = self.pan + Self::canvas(ui).center() - old;
-            }
-            self.last_size = size;
         }
         self.receive_file(ui);
+        let revision = self.revision.get();
         self.refresh(ui);
-        scene.fill_rect(
-            Rect::new(0.0, 0.0, ui.width() as f32, ui.height() as f32),
-            Color::hex(BG),
-        );
-        let Some(snap) = self.snapshot.clone() else {
+        let values = std::array::from_fn(|i| ui.value(HOST_KEYS[i]));
+        let played = self
+            .shared
+            .as_ref()
+            .zip(self.snapshot.as_ref())
+            .is_some_and(|(s, p)| {
+                self.live.update(
+                    &s.link,
+                    &p.patch,
+                    self.frame_time.unwrap_or_else(|| self.started.elapsed()),
+                )
+            });
+        let meters = self.update_meters(self.frame_time.unwrap_or_else(|| self.started.elapsed()));
+        if !self.changed
+            && !resized
+            && revision == self.revision.get()
+            && values == self.host_values
+            && !played
+            && !meters
+        {
             return;
-        };
-        self.hits.clear();
-        self.paint_canvas(scene, ui, &snap.patch);
-        self.paint_left(scene, ui, &snap.patch);
-        self.paint_right(scene, ui, &snap);
-        self.paint_top(scene, ui, &snap);
-        self.paint_typing(scene, ui);
+        }
+        self.last_size = size;
+        self.host_values = values;
+        self.changed = false;
+        self.paint(screen, ui);
     }
 
     fn input(&mut self, event: &Input, ui: &Ui) -> bool {
@@ -503,12 +411,13 @@ impl FngEditor for Editor {
     }
 
     fn wants_key(&self, key: Key, m: Modifiers) -> bool {
-        (self.typing.is_some() && !m.ctrl)
+        self.sheet
+            || (self.typing.is_some() && !m.ctrl)
             || matches!(key, Key::Delete | Key::Backspace | Key::Escape)
             || (m.ctrl && matches!(key, Key::Character('Z' | 'D' | 'A' | '0')))
             || (self.standalone() && m.ctrl && matches!(key, Key::Character('S' | 'O')))
             || (self.standalone() && !m.ctrl && !m.alt && key == Key::Space)
-            || (!m.ctrl && !m.alt && key == Key::Character('F'))
+            || (!m.ctrl && !m.alt && matches!(key, Key::Character('F' | 'L')))
     }
 
     fn next_frame(&self) -> Option<Duration> {
@@ -527,19 +436,14 @@ impl FngEditor for Editor {
     }
 }
 
+const HOST_KEYS: [&str; 10] = [
+    "run", "level", "macro1", "macro2", "macro3", "macro4", "macro5", "macro6", "macro7", "macro8",
+];
+
 fn node_rect(m: &Module) -> Rect {
-    let [w, h] = layout::size(m.spec);
-    Rect::new(m.at[0], m.at[1], w, h)
+    let b = Place::module(m, (0.0, 0.0), 1.0);
+    rect(b.bounds())
 }
-
-fn curve(a: Point, b: Point) -> [Point; 4] {
-    let d = ((b.x - a.x).abs() * 0.5).max(if b.x < a.x { 70.0 } else { 40.0 });
-    [a, a + Point::new(d, 0.0), b - Point::new(d, 0.0), b]
-}
-
-fn bezier(c: [Point; 4], t: f32) -> Point {
-    let a = c[0].lerp(c[1], t);
-    let b = c[1].lerp(c[2], t);
-    let d = c[2].lerp(c[3], t);
-    a.lerp(b, t).lerp(b.lerp(d, t), t)
+fn rect(a: Area) -> Rect {
+    Rect::new(a.x as f32, a.y as f32, a.w as f32, a.h as f32)
 }
