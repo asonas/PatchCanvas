@@ -120,7 +120,8 @@ impl Painter<'_> {
             .centred(icon, area(x + 2, y + 1, 20, h - 3), colour, colour);
         let mut yy = y + 5;
         for s in lines {
-            self.screen.text(s, x + 24, yy, ICON, None);
+            self.screen
+                .text(s, x + 24, yy + i32::from(!s.is_ascii()), ICON, None);
             yy += art::line_height(s);
         }
         self.screen
@@ -161,6 +162,7 @@ impl Painter<'_> {
                 vec!["shift", "mouse_left", "marquee"],
                 vec!["command", "mouse_wheel", "magnifier"],
                 vec!["F", "fit"],
+                vec!["L", "arrange"],
                 vec!["command", "0", "one_to_one"],
                 vec!["mouse_double", "digits"],
                 vec!["space", "play"],
@@ -177,7 +179,12 @@ impl Painter<'_> {
         ];
         if !standalone {
             for col in &mut rows {
-                col.retain(|r| !matches!(r.last(), Some(&"play" | &"save" | &"save_as" | &"open")));
+                col.retain(|r| {
+                    !matches!(
+                        r.last(),
+                        Some(&"play" | &"fit" | &"arrange" | &"save" | &"save_as" | &"open")
+                    )
+                });
             }
         }
         let w = 262;

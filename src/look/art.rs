@@ -121,7 +121,7 @@ fn canonical(text: &str) -> String {
                 }
             }
         } else {
-            out.push(ch);
+            out.push(if ch == '〜' { '～' } else { ch });
         }
     }
     out
@@ -132,7 +132,7 @@ struct RunCache {
     renderer: CpuRenderer,
 }
 thread_local! {
-    static RUNS: std::cell::RefCell<RunCache> = std::cell::RefCell::new(RunCache { entries: VecDeque::new(), fonts: Fonts::new(), renderer: CpuRenderer::new() });
+    static RUNS: std::cell::RefCell<RunCache> = std::cell::RefCell::new(RunCache { entries: VecDeque::new(), fonts: pixel_fonts(), renderer: CpuRenderer::new() });
     #[cfg(test)]
     static FONT_READS: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
 }
@@ -151,13 +151,13 @@ fn run(text: &str) -> Arc<Sprite> {
         #[cfg(test)]
         FONT_READS.set(FONT_READS.get() + 1);
         let font = cache.fonts.query(&FontQuery {
-            families: &["Hiragino Sans"],
+            families: &["PixelMplus10", "Hiragino Sans"],
             generic: Generic::SansSerif,
-            weight: 600,
+            weight: 400,
             language: Some("ja"),
             ..Default::default()
         });
-        let layout = cache.fonts.layout(text, &TextStyle::new(font, 11.0));
+        let layout = cache.fonts.layout(text, &TextStyle::new(font, 10.0));
         let w = layout.width().ceil().max(1.0) as i32;
         let mut scene = Scene::new();
         // The dot font's baseline is y=7. Leave room above it for tall kana.
@@ -265,5 +265,14 @@ pub fn wrapped(text: &str, room: i32) -> Vec<String> {
     out
 }
 pub fn line_height(text: &str) -> i32 {
-    if text.is_ascii() { 11 } else { 14 }
+    if text.is_ascii() { 11 } else { 13 }
+}
+
+fn pixel_fonts() -> Fonts {
+    let mut f = Fonts::new();
+    f.register(Arc::<[u8]>::from(
+        include_bytes!("pixelmplus/PixelMplus10-Regular.ttf").as_slice(),
+    ))
+    .expect("bundled font");
+    f
 }

@@ -9,9 +9,10 @@ use crate::catalogue::{self, CATALOGUE, Signal};
 use std::f64::consts::TAU;
 use std::io::Write;
 
-const NAMES: [&str; 19] = [
+const NAMES: [&str; 21] = [
     "run", "busy", "near", "far", "choice", "typing", "rename", "mistake", "disk", "discard",
-    "help", "small", "all", "wire", "place", "lasso", "empty", "sheet", "badge",
+    "help", "keys", "japanese", "small", "all", "wire", "place", "lasso", "empty", "sheet",
+    "badge",
 ];
 type Wire = (&'static str, usize, &'static str, usize);
 struct Patch {
@@ -194,7 +195,7 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
         return contact_sheet();
     }
     let (w, h) = match name {
-        "small" => (450, 280),
+        "small" | "keys" => (450, 280),
         "all" => (640, 460),
         _ => (640, 390),
     };
@@ -204,7 +205,8 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
         "busy" => 0.68,
         "far" => 0.42,
         "near" => 2.0,
-        "small" => 0.7,
+        "small" => 0.75,
+        "keys" => 0.65,
         _ => 1.0,
     };
     let mut p = Painter {
@@ -360,8 +362,8 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
             p.ants(area(b.x - 7, b.y - 1, b.w + 14, b.b - b.y + 5));
         }
     }
-    if name == "help" {
-        p.sheet(true);
+    if matches!(name, "help" | "keys") {
+        p.sheet(name == "help");
     }
     if name == "empty" {
         p.empty();
@@ -376,7 +378,20 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
             Ramp::Gate.shade(2),
         );
     }
-    let title = if matches!(name, "busy" | "far") {
+    if name == "japanese" {
+        p.slip(
+            "torn",
+            &[
+                "12 行目: filter: Cutoff: 90000 Hz は範囲外です（20〜20000 Hz）",
+                "19 行目: モジュール「残響」がありません",
+                "The next line is English.",
+            ],
+            Ramp::Gate.shade(2),
+        );
+    }
+    let title = if name == "japanese" {
+        "夜の音 2"
+    } else if matches!(name, "busy" | "far") {
         "acid_night"
     } else if name == "small" {
         "a_rather_long_name_for_a_patch"
@@ -390,7 +405,7 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
         dirty: matches!(name, "run" | "disk" | "discard"),
         disk: name == "disk",
         run: name != "help",
-        discard: name == "discard",
+        discard: (name == "discard").then_some(HeaderKey::New),
         hot: if name == "empty" {
             Some(HeaderKey::Open)
         } else {
@@ -400,10 +415,11 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
     });
     let (icon, label, value) = match name {
         "run" => (Some("cutoff"), "filter.cutoff", ""),
-        "typing" => (Some("cutoff"), "filter.cutoff", "20 - 20000 Hz"),
+        "typing" => (Some("cutoff"), "filter.cutoff", "20..20000 Hz"),
         "choice" => (Some("waveform_saw"), "osc.waveform", "saw"),
         "busy" => (Some("cable"), "echo.out > mix.in4", ""),
         "rename" => (Some("pencil"), "low_pass", ""),
+        "japanese" => (Some("pencil"), "低い音", ""),
         "empty" => (Some("open"), "open", ""),
         _ => (None, "", ""),
     };
@@ -412,7 +428,13 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
         icon,
         name: label,
         value,
-        typed: if name == "rename" { Some(false) } else { None },
+        typed: if name == "japanese" {
+            Some(true)
+        } else if name == "rename" {
+            Some(false)
+        } else {
+            None
+        },
     });
     screen
 }
@@ -564,7 +586,7 @@ fn japanese_text() {
     decomposed.text("か\u{3099}", 2, 6, INK, None);
     assert_eq!(composed, decomposed);
     assert_eq!(art::line_height("file.patch"), 11);
-    assert_eq!(art::line_height("名前"), 14);
+    assert_eq!(art::line_height("名前"), 13);
     let rows = art::wrapped("hello world 日本語の名前", 40);
     assert!(rows.len() > 1);
     assert!(rows.iter().all(|s| !s.is_empty()));

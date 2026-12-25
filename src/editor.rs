@@ -417,7 +417,7 @@ impl DotEditor for Editor {
             || (m.ctrl && matches!(key, Key::Character('Z' | 'D' | 'A' | '0')))
             || (self.standalone() && m.ctrl && matches!(key, Key::Character('S' | 'O')))
             || (self.standalone() && !m.ctrl && !m.alt && key == Key::Space)
-            || (!m.ctrl && !m.alt && matches!(key, Key::Character('F' | 'L')))
+            || (self.standalone() && !m.ctrl && !m.alt && matches!(key, Key::Character('F' | 'L')))
     }
 
     fn next_frame(&self) -> Option<Duration> {

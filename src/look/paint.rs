@@ -41,6 +41,19 @@ pub struct Place {
     oy: f64,
 }
 impl Place {
+    pub fn icons(&self) -> bool {
+        self.zoom >= 0.65
+    }
+    pub fn low(&self) -> bool {
+        self.icons() && self.zoom < 0.9
+    }
+    pub fn texts(&self) -> bool {
+        self.zoom >= 1.6
+    }
+    pub fn params(&self) -> bool {
+        self.zoom >= 0.4
+    }
+
     pub fn bounds(&self) -> Area {
         area(self.x, self.y, self.w, self.b - self.y)
     }
@@ -92,7 +105,7 @@ impl Place {
     }
     pub fn cell(&self, spec: &ModuleSpec, i: usize) -> Area {
         if spec.kind == "sequencer" {
-            let icons = self.zoom >= 0.72;
+            let icons = self.icons();
             let x0 = self.x + 3;
             let y = self.front + 2;
             let h = self.b - self.front - 6;
@@ -392,17 +405,8 @@ impl Painter<'_> {
         }
     }
     #[allow(clippy::too_many_arguments)]
-    pub fn gauge(
-        &mut self,
-        x: i32,
-        y: i32,
-        w: i32,
-        v: f64,
-        colour: u8,
-        both: bool,
-        h: i32,
-        mark: u8,
-    ) {
+    pub fn gauge(&mut self, x: i32, y: i32, w: i32, v: f64, colour: u8, both: bool, low: bool) {
+        let h = if low { 2 } else { 3 };
         self.screen.rect(x, y, w, h, TRACK);
         // ParamSpec normalizes in f32; keep its half-dot ties in that precision.
         let at = ((v.clamp(0.0, 1.0) as f32) * (w - 1) as f32).round_ties_even() as i32;
@@ -410,12 +414,20 @@ impl Painter<'_> {
             let mid = (w - 1).div_euclid(2);
             self.screen
                 .rect(x + mid.min(at), y, (at - mid).abs() + 1, h, colour);
-            self.screen.dot(x + mid, y - 1, QUIET);
-            self.screen.dot(x + mid, y + h, QUIET);
+            if !low {
+                self.screen.dot(x + mid, y - 1, QUIET);
+                self.screen.dot(x + mid, y + h, QUIET);
+            }
         } else {
             self.screen.rect(x, y, at, h, colour);
         }
-        self.screen.rect(x + at, y - 1, 1, h + 2, mark);
+        self.screen.rect(
+            x + at,
+            if low { y } else { y - 1 },
+            1,
+            if low { h } else { h + 2 },
+            ICON,
+        );
     }
     pub fn tile(&mut self, tile: &Tile<'_>) {
         let bx = tile.place;
@@ -462,9 +474,10 @@ impl Painter<'_> {
         self.screen.rect(bx.x + 1, bx.front, bx.w - 2, 1, PANEL_HI);
         self.screen
             .rect(bx.x + 1, bx.b - 1 - lip, bx.w - 2, lip, FACE_LO);
-        let icons = z >= 0.72;
-        let texts = z >= 1.6;
-        if spec.kind == "sequencer" && z >= 0.4 {
+        let icons = bx.icons();
+        let texts = bx.texts();
+        let low = bx.low();
+        if spec.kind == "sequencer" && bx.params() {
             let steps = tile
                 .values
                 .first()
@@ -500,7 +513,7 @@ impl Painter<'_> {
                     c,
                 );
             }
-        } else if z >= 0.4 {
+        } else if bx.params() {
             for (i, c) in signs::cells(spec, tile.values).iter().enumerate() {
                 let a = bx.cell(spec, i);
                 let (x, w, hh) = (a.x, a.w, a.h);
@@ -508,11 +521,17 @@ impl Painter<'_> {
                 if tile.hot == Some(i) {
                     self.screen.rect(x, y, w, hh, HOT);
                 }
-                let room = 3 + if icons { 12 } else { 0 } + if texts { 10 } else { 0 };
-                y += 0.max((hh - room).div_euclid(2));
-                if icons {
-                    self.screen.centred(c.icon, area(x, y, w, 10), ICON, QUIET);
-                    y += 12;
+                if low {
+                    self.screen
+                        .centred(c.icon, area(x, y, w, hh - 1), ICON, QUIET);
+                    y = bx.b - 3;
+                } else {
+                    let room = 3 + if icons { 12 } else { 0 } + if texts { 10 } else { 0 };
+                    y += 0.max((hh - room).div_euclid(2));
+                    if icons {
+                        self.screen.centred(c.icon, area(x, y, w, 10), ICON, QUIET);
+                        y += 12;
+                    }
                 }
                 if !c.choices.is_empty() {
                     let n = c.choices.len() as i32;
@@ -523,7 +542,7 @@ impl Painter<'_> {
                             q + j * step,
                             y,
                             1.max(step - 1),
-                            3,
+                            if low { 2 } else { 3 },
                             if j as usize == c.selected {
                                 f + 2
                             } else {
@@ -532,7 +551,7 @@ impl Painter<'_> {
                         );
                     }
                 } else {
-                    self.gauge(x + 1, y, w - 2, c.unit, f + 2, c.both, 3, ICON);
+                    self.gauge(x + 1, y, w - 2, c.unit, f + 2, c.both, low);
                     if texts {
                         let s = if art::width(&c.text) <= w - 2 {
                             &c.text

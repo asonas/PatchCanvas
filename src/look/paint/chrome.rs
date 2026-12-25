@@ -60,8 +60,7 @@ pub struct Header<'a> {
     pub dirty: bool,
     pub disk: bool,
     pub run: bool,
-    pub discard: bool,
-    pub discard_open: bool,
+    pub discard: Option<HeaderKey>,
     pub undo: bool,
     pub redo: bool,
     pub hot: Option<HeaderKey>,
@@ -78,8 +77,7 @@ impl Default for Header<'_> {
             dirty: false,
             disk: false,
             run: true,
-            discard: false,
-            discard_open: false,
+            discard: None,
             undo: true,
             redo: false,
             hot: None,
@@ -164,10 +162,7 @@ impl Painter<'_> {
                    c: u8,
                    areas: &mut Vec<_>| {
             p.button(
-                k.name(
-                    head.night,
-                    head.discard && (k == HeaderKey::Open) == head.discard_open,
-                ),
+                k.name(head.night, head.discard == Some(k)),
                 a,
                 if !on {
                     Press::Off
@@ -192,10 +187,7 @@ impl Painter<'_> {
                 area(x, 2, 19, 18),
                 true,
                 false,
-                if head.discard
-                    && (k == HeaderKey::Open) == head.discard_open
-                    && matches!(k, HeaderKey::New | HeaderKey::Open)
-                {
+                if head.discard == Some(k) {
                     Ramp::Gate.shade(2)
                 } else {
                     ICON
@@ -211,7 +203,7 @@ impl Painter<'_> {
         x += 6;
         let cells = if tight { 10 } else { 20 };
         let block = 42
-            + if tight { 0 } else { 48 }
+            + if tight { 27 } else { 48 }
             + 8
             + 24
             + 6
@@ -232,9 +224,17 @@ impl Painter<'_> {
         );
         if head.disk {
             x = end + 5;
-            if (self.time * 3.0) as i32 % 2 == 0 {
-                self.screen.icon("torn", x, 5, Ramp::Gate.shade(2), QUIET);
-            }
+            self.screen.icon(
+                "torn",
+                x,
+                5,
+                Ramp::Gate.shade(if (self.time * 3.0) as i32 % 2 == 0 {
+                    2
+                } else {
+                    4
+                }),
+                QUIET,
+            );
             key(
                 self,
                 HeaderKey::Reload,
@@ -274,16 +274,16 @@ impl Painter<'_> {
             &mut areas,
         );
         x += 42;
+        key(
+            self,
+            HeaderKey::Fit,
+            area(x + 6, 2, 19, 18),
+            true,
+            false,
+            ICON,
+            &mut areas,
+        );
         if !tight {
-            key(
-                self,
-                HeaderKey::Fit,
-                area(x + 6, 2, 19, 18),
-                true,
-                false,
-                ICON,
-                &mut areas,
-            );
             key(
                 self,
                 HeaderKey::Arrange,
@@ -293,8 +293,8 @@ impl Painter<'_> {
                 ICON,
                 &mut areas,
             );
-            x += 48;
         }
+        x += if tight { 27 } else { 48 };
         x += 8;
         key(
             self,

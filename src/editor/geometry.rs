@@ -95,7 +95,7 @@ impl Editor {
     }
 
     pub(super) fn param_hit(&self, m: &Module, point: Point) -> Option<usize> {
-        if self.zoom < 0.4 {
+        if !self.place(m).params() {
             return None;
         }
         let b = self.place(m);

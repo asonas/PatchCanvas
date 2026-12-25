@@ -1,4 +1,5 @@
 use super::*;
+use crate::look::paint::HeaderKey;
 
 #[test]
 fn rename_choices_bubbles_and_host_controls() {
@@ -256,7 +257,7 @@ fn arrange_copy_delete_and_plug_are_single_undo_steps() {
 }
 
 #[test]
-fn sheet_is_modal_and_exposes_fit_and_arrange() {
+fn sheet_is_modal_and_layout_uses_standalone_keys() {
     let mut r = Rig::new();
     r.set(simple());
     r.ui.resize_for_tests(900.0, 560.0);
@@ -270,9 +271,8 @@ fn sheet_is_modal_and_exposes_fit_and_arrange() {
     r.key(Key::Delete, Modifiers::default());
     assert!(r.e.sheet);
     assert_eq!(r.s.document.snapshot().patch, before);
-    let arrange = r.action(|a| matches!(a, Action::Arrange));
-    r.click(arrange, Modifiers::default());
-    assert!(!r.e.sheet);
+    r.key(Key::Escape, Modifiers::default());
+    r.key(Key::Character('L'), Modifiers::default());
     assert_ne!(r.s.document.snapshot().patch, before);
     r.click(help, Modifiers::default());
     r.key(Key::Escape, Modifiers::default());
@@ -533,4 +533,99 @@ fn meters_and_load_redraw_even_when_live_has_no_updates() {
     r.e.draw(&mut screen, &r.ui);
     assert_eq!(r.e.load, 0.7);
     assert_ne!(screen, before);
+}
+
+#[test]
+fn destructive_double_click_waits_for_a_separate_confirmation() {
+    for open in [false, true] {
+        let mut r = Rig::new();
+        r.s.document.edit(|p| p.name = "changed".into());
+        r.draw();
+        let at = r.action(|a| {
+            if open {
+                matches!(a, Action::Open)
+            } else {
+                matches!(a, Action::New)
+            }
+        });
+        r.click(at, Modifiers::default());
+        let before = r.s.document.snapshot().patch;
+        r.pointer(at, 3, Modifiers::default());
+        r.pointer(at, 2, Modifiers::default());
+        assert_eq!(r.s.document.snapshot().patch, before);
+        assert!(r.e.request.is_none());
+        assert!(r.e.confirm.is_some());
+        assert_eq!(
+            r.e.header_name(
+                if open {
+                    HeaderKey::Open
+                } else {
+                    HeaderKey::New
+                },
+                &r.ui
+            ),
+            Editor::message(&r.ui, "Discard changes", "変更を捨てる")
+        );
+    }
+}
+
+#[test]
+fn layout_keys_belong_to_the_host_and_play_names_follow_state() {
+    let mut r = Rig::new();
+    for standalone in [false, true] {
+        r.s.standalone
+            .store(standalone, std::sync::atomic::Ordering::Relaxed);
+        for c in ['F', 'L'] {
+            assert_eq!(
+                r.e.wants_key(Key::Character(c), Modifiers::default()),
+                standalone
+            );
+        }
+    }
+    r.e.run = true;
+    assert_eq!(
+        r.e.header_name(HeaderKey::Play, &r.ui),
+        Editor::message(&r.ui, "Stop", "止める")
+    );
+    r.e.run = false;
+    assert_eq!(
+        r.e.header_name(HeaderKey::Play, &r.ui),
+        Editor::message(&r.ui, "Play", "鳴らす")
+    );
+}
+
+#[test]
+fn typing_status_and_error_share_ranges_and_wrapping_keeps_words() {
+    let mut r = Rig::new();
+    r.set(simple());
+    r.pointer(r.cell("filter", 1), 3, Modifiers::default());
+    let patch = r.s.document.snapshot().patch;
+    let status = r.e.status(&patch, &r.ui);
+    assert_eq!(status.1, "filter.cutoff");
+    assert_eq!(
+        status.2,
+        Editor::message(&r.ui, "20..20000 Hz", "20〜20000 Hz")
+    );
+    let range = crate::message::value_range(&patch.module("filter").unwrap().spec.params[1]);
+    assert_eq!(range.ja, "20〜20000 Hz");
+    let lines = super::super::status::wrap("alpha beta gamma delta epsilon zeta eta theta", 40);
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0], "alpha");
+    assert!(lines[2].ends_with("..."));
+}
+
+#[test]
+fn silent_meter_tail_finishes_and_retains_the_frame() {
+    let mut r = Rig::new();
+    let mut screen = r.draw();
+    r.e.peaks = [0.5; 2];
+    r.e.bars = [0.5; 2];
+    r.e.frame_time = Some(Duration::from_secs(10));
+    r.e.draw(&mut screen, &r.ui);
+    assert_eq!(r.e.peaks, [0.0; 2]);
+    assert_eq!(r.e.bars, [0.0; 2]);
+    screen.dots.fill(73);
+    r.e.frame_time = Some(Duration::from_secs(11));
+    r.e.draw(&mut screen, &r.ui);
+    assert!(screen.dots.iter().all(|&v| v == 73));
 }

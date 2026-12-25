@@ -2,6 +2,16 @@ use super::*;
 use crate::look::{paint::HeaderKey, signs};
 
 impl Editor {
+    pub(super) fn discard(&self) -> Option<HeaderKey> {
+        self.confirm.map(|(open, _)| {
+            if open {
+                HeaderKey::Open
+            } else {
+                HeaderKey::New
+            }
+        })
+    }
+
     pub(super) fn load_theme(ui: &Ui) -> bool {
         if cfg!(test) && std::env::var_os("PATCH_THEME_CHILD").is_none() {
             return ui.system_dark();
@@ -35,6 +45,9 @@ impl Editor {
         }
     }
     pub(super) fn header_name(&self, key: HeaderKey, ui: &Ui) -> &'static str {
+        if self.discard() == Some(key) {
+            return Self::message(ui, "Discard changes", "変更を捨てる");
+        }
         let (en, ja) = match key {
             HeaderKey::New => ("New", "新規"),
             HeaderKey::Open => ("Open", "開く"),
@@ -45,7 +58,13 @@ impl Editor {
             HeaderKey::Redo => ("Redo", "やり直し"),
             HeaderKey::Fit => ("Fit", "全体"),
             HeaderKey::Arrange => ("Arrange", "整列"),
-            HeaderKey::Play => ("Play", "鳴らす"),
+            HeaderKey::Play => {
+                if self.run {
+                    ("Stop", "止める")
+                } else {
+                    ("Play", "鳴らす")
+                }
+            }
             HeaderKey::Volume => ("Volume", "音量"),
             HeaderKey::Theme => ("Day / night", "昼夜"),
             HeaderKey::Help => ("Controls", "操作一覧"),
@@ -55,6 +74,18 @@ impl Editor {
     }
 
     pub(super) fn status(&self, patch: &Patch, ui: &Ui) -> (String, String, String) {
+        if let Some(t) = &self.typing
+            && let Some(i) = t.param
+            && let Some(m) = patch.module(&t.id)
+        {
+            return (
+                signs::cells(m.spec, &m.values)[i].icon.into(),
+                format!("{}.{}", m.id, m.spec.params[i].key),
+                crate::message::value_range(&m.spec.params[i])
+                    .get(ui.language())
+                    .into(),
+            );
+        }
         if let Some(hit) = self
             .hits
             .iter()
@@ -139,17 +170,10 @@ pub(super) fn cable_name(p: &Patch, c: &Cable) -> String {
 }
 
 pub(super) fn wrap(text: &str, width: i32) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    for c in text.chars() {
-        if c == '\n' || crate::look::art::width(&format!("{}{c}", lines.last().unwrap())) > width {
-            if lines.len() == 3 {
-                break;
-            }
-            lines.push(String::new());
-        }
-        if c != '\n' {
-            lines.last_mut().unwrap().push(c);
-        }
+    let mut lines = crate::look::art::wrapped(text, width);
+    if lines.len() > 3 {
+        lines.truncate(3);
+        lines[2] = crate::look::art::fitted(&(lines[2].clone() + "..."), width);
     }
     lines
 }

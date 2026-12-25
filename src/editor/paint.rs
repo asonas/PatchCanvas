@@ -6,7 +6,10 @@ use crate::look::{
 };
 
 pub(super) fn meter_release(previous: f32, reading: f32, seconds: f32) -> f32 {
-    reading.max(previous * 10.0f32.powf(-40.0 * seconds / 20.0))
+    meter_floor(reading.max(previous * 10.0f32.powf(-40.0 * seconds / 20.0)))
+}
+fn meter_floor(v: f32) -> f32 {
+    if v < 0.001 { 0.0 } else { v }
 }
 fn meter_unit(v: f32) -> f64 {
     ((20.0 * v.max(0.000001).log10() + 60.0) / 60.0).clamp(0.0, 1.0) as f64
@@ -31,7 +34,7 @@ impl Editor {
         self.meter_time = now;
         let readings = self.shared.as_ref().map_or([0.0; 2], |s| s.meters.take());
         for (i, reading) in readings.into_iter().enumerate() {
-            self.peaks[i] = reading.max(self.peaks[i] * (-dt * 0.8).exp());
+            self.peaks[i] = meter_floor(reading.max(self.peaks[i] * (-dt * 0.8).exp()));
             self.bars[i] = meter_release(self.bars[i], reading, dt);
         }
         self.load = self.shared.as_ref().map_or(0.0, |s| s.meters.load());
@@ -187,6 +190,14 @@ impl Editor {
                             selected: false,
                         },
                     );
+                    let free = if fixed.output { b } else { a };
+                    p.socket(
+                        free.x as i32,
+                        free.y as i32,
+                        ports[fixed.port.port].signal,
+                        true,
+                        false,
+                    );
                 }
             }
             Some(Drag::Add { kind, start }) if (self.pointer - *start).length() >= 4.0 => p.ghost(
@@ -226,7 +237,7 @@ impl Editor {
         let mut head = Header {
             name: &filename,
             level: self.bars.map(meter_unit),
-            peaks: Some(self.peaks.map(meter_unit)),
+            peaks: self.run.then(|| self.peaks.map(meter_unit)),
             dirty: snap.dirty,
             disk: snap.disk_changed
                 && snap
@@ -234,8 +245,7 @@ impl Editor {
                     .as_ref()
                     .is_none_or(|n| self.kept_disk != Some(n.serial)),
             run: self.run,
-            discard: self.confirm.is_some(),
-            discard_open: self.confirm.is_some_and(|(open, _)| open),
+            discard: self.discard(),
             undo: snap.can_undo,
             redo: snap.can_redo,
             night: self.night,
@@ -260,9 +270,9 @@ impl Editor {
         }
         let mut status = self.status(patch, ui);
         for &(k, a) in &header {
-            if a.contains(self.pointer.x as f64, self.pointer.y as f64) {
+            if self.typing.is_none() && a.contains(self.pointer.x as f64, self.pointer.y as f64) {
                 status = (
-                    k.name(self.night, false).into(),
+                    k.name(self.night, self.discard() == Some(k)).into(),
                     self.header_name(k, ui).into(),
                     String::new(),
                 );
@@ -338,18 +348,7 @@ impl Editor {
             });
         }
         if self.sheet {
-            let a = p.sheet(self.standalone());
-            for (icon, action, x) in [
-                ("fit", Action::Zoom, a.x + a.w - 42),
-                ("arrange", Action::Arrange, a.x + a.w - 21),
-            ] {
-                let b = area(x, a.y + a.h + 3, 19, 18);
-                p.button(icon, b, Press::Rest, ICON);
-                self.hits.push(Hit {
-                    rect: rect(b),
-                    action,
-                });
-            }
+            p.sheet(self.standalone());
         }
     }
 

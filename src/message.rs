@@ -72,13 +72,17 @@ pub(crate) fn parse_value(spec: &ParamSpec, raw: &str, label: &str) -> Result<f3
 
 pub(crate) fn value_error(spec: &ParamSpec, raw: &str, label: &str) -> Message {
     match spec.kind {
-        ParamKind::Choice(choices) => Message::new(
-            format!("{label}: {raw:?} is not a choice ({})", choices.join(", ")),
-            format!("{label}: {raw:?} は選べません（{}）", choices.join("、")),
-        ),
-        ParamKind::Number { min, max, unit, .. } => {
-            let en_range = format!("{min}..{max} {unit}");
-            let ja_range = format!("{min}〜{max} {unit}");
+        ParamKind::Choice(_) => {
+            let range = value_range(spec);
+            Message::new(
+                format!("{label}: {raw:?} is not a choice ({})", range.en),
+                format!("{label}: {raw:?} は選べません（{}）", range.ja),
+            )
+        }
+        ParamKind::Number { unit, .. } => {
+            let range = value_range(spec);
+            let en_range = range.en;
+            let ja_range = range.ja;
             let mut number = raw.trim();
             if unit == "s" && number.ends_with("ms") {
                 number = number.trim_end_matches("ms").trim();
@@ -109,5 +113,15 @@ pub(crate) fn value_error(spec: &ParamSpec, raw: &str, label: &str) -> Message {
                 )
             }
         }
+    }
+}
+
+pub(crate) fn value_range(spec: &ParamSpec) -> Message {
+    match spec.kind {
+        ParamKind::Number { min, max, unit, .. } => Message::new(
+            format!("{min}..{max} {unit}").trim(),
+            format!("{min}〜{max} {unit}").trim(),
+        ),
+        ParamKind::Choice(c) => Message::new(c.join(", "), c.join("、")),
     }
 }

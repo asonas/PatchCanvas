@@ -53,7 +53,7 @@ impl Editor {
         ui.set_normalized(key, ((point.x - track.x) / track.w).clamp(0.0, 1.0) as f64);
     }
 
-    fn action(&mut self, a: Action, point: Point, _double: bool, ui: &Ui) {
+    fn action(&mut self, a: Action, point: Point, ui: &Ui) {
         let Some(s) = self.shared.clone() else {
             return;
         };
@@ -176,7 +176,7 @@ impl Editor {
                 });
             self.choices = None;
             if let Some(c) = choice {
-                self.action(Action::Choice(id, i, c), point, false, ui);
+                self.action(Action::Choice(id, i, c), point, ui);
             }
             return;
         }
@@ -210,7 +210,12 @@ impl Editor {
             .find(|h| h.rect.contains(point))
             .map(|h| h.action.clone())
         {
-            if double && matches!(action, Action::Add(_) | Action::Run | Action::Choice(..)) {
+            if double
+                && matches!(
+                    action,
+                    Action::New | Action::Open | Action::Add(_) | Action::Run | Action::Choice(..)
+                )
+            {
                 return;
             }
             let action = if matches!(action, Action::Save(_)) {
@@ -218,7 +223,7 @@ impl Editor {
             } else {
                 action
             };
-            self.action(action, point, double, ui);
+            self.action(action, point, ui);
             return;
         }
         self.confirm = None;
@@ -442,20 +447,7 @@ impl Editor {
         };
         match drag {
             Drag::Nodes { .. } => self.end_gesture(false),
-            Drag::Value {
-                id, param, moved, ..
-            } => {
-                if !moved {
-                    let snap = s.document.snapshot();
-                    if let Some(module) = snap.patch.module(&id)
-                        && let ParamKind::Choice(choices) = module.spec.params[param].kind
-                    {
-                        let value = (module.values[param] + 1.0) % (choices.len() as f32);
-                        s.document.edit(|p| p.set_value(&id, param, value));
-                    }
-                }
-                self.end_gesture(false);
-            }
+            Drag::Value { .. } => self.end_gesture(false),
             Drag::Host { key, .. } => ui.end(key),
             Drag::Cable { fixed, removed } => {
                 let patch = s.document.snapshot().patch;
@@ -501,17 +493,7 @@ impl Editor {
         self.changed = true;
         self.refresh(ui);
         if self.sheet {
-            if let Input::Press { x, y, .. } = *event {
-                let point = Point::new(x as f32, y as f32);
-                let action = self
-                    .hits
-                    .iter()
-                    .rev()
-                    .find(|h| h.rect.contains(point))
-                    .map(|h| h.action.clone());
-                if let Some(action @ (Action::Zoom | Action::Arrange)) = action {
-                    self.action(action, point, false, ui);
-                }
+            if let Input::Press { .. } = *event {
                 self.sheet = false;
             } else if matches!(
                 event,
@@ -603,7 +585,7 @@ impl Editor {
                     self.delete();
                 } else if key == Key::Space {
                     if !repeat {
-                        self.action(Action::Run, self.pointer, false, ui);
+                        self.action(Action::Run, self.pointer, ui);
                     }
                 } else if let Key::Character(c) = key {
                     match c {
@@ -634,7 +616,7 @@ impl Editor {
                             self.cable = None;
                         }
                         '0' if modifiers.ctrl => self.zoom_at(Self::canvas(ui).center(), 1.0),
-                        'L' => self.action(Action::Arrange, self.pointer, false, ui),
+                        'L' => self.action(Action::Arrange, self.pointer, ui),
                         'F' => {
                             let p = self.snapshot.as_ref().unwrap().patch.clone();
                             self.fit(&p, ui, false);
