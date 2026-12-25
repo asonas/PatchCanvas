@@ -4,6 +4,7 @@ pub mod dsp;
 pub mod editor;
 pub mod engine;
 pub mod layout;
+pub mod look;
 pub mod message;
 pub mod patch;
 mod watch;
