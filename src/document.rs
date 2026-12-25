@@ -1,0 +1,392 @@
+use crate::{engine, patch::Patch};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::SystemTime,
+};
+
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    pub patch: Arc<Patch>,
+    pub revision: u64,
+    pub dirty: bool,
+    pub file: Option<PathBuf>,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub disk_changed: bool,
+    pub notice: Option<Notice>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    pub text: String,
+    pub error: bool,
+    pub serial: u64,
+}
+type Listener = Box<dyn Fn(&str) + Send>;
+type Stamp = (SystemTime, u64);
+struct Inner {
+    patch: Arc<Patch>,
+    clean: Arc<Patch>,
+    file: Option<PathBuf>,
+    undo: Vec<Arc<Patch>>,
+    redo: Vec<Arc<Patch>>,
+    gesture: usize,
+    gesture_saved: bool,
+    disk_changed: bool,
+    notice: Option<Notice>,
+    serial: u64,
+    stamp: Option<Stamp>,
+    disk_text: Option<String>,
+    pending: Option<String>,
+    listeners: Vec<Listener>,
+}
+pub struct Document {
+    inner: Mutex<Inner>,
+    revision: AtomicU64,
+    link: Arc<engine::Link>,
+}
+fn stamp(path: &Path) -> Option<Stamp> {
+    let m = fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+fn dirty(s: &Inner) -> bool {
+    *s.patch != *s.clean
+}
+fn state(s: &Inner) -> String {
+    crate::patch::StateText {
+        patch: s.patch.to_text(),
+        baseline: s.clean.to_text(),
+        dirty: dirty(s),
+        file: s.file.as_ref().map(|p| p.to_string_lossy().into_owned()),
+    }
+    .encode()
+}
+impl Document {
+    pub fn new(link: Arc<engine::Link>) -> Self {
+        let patch = Arc::new(
+            Patch::parse(include_str!("../patches/echo_pluck.patch")).expect("bundled patch"),
+        );
+        link.apply(&patch);
+        Self {
+            inner: Mutex::new(Inner {
+                patch: patch.clone(),
+                clean: patch,
+                file: None,
+                undo: vec![],
+                redo: vec![],
+                gesture: 0,
+                gesture_saved: false,
+                disk_changed: false,
+                notice: None,
+                serial: 0,
+                stamp: None,
+                disk_text: None,
+                pending: None,
+                listeners: vec![],
+            }),
+            revision: AtomicU64::new(1),
+            link,
+        }
+    }
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+    pub fn snapshot(&self) -> Snapshot {
+        let s = self.inner.lock().unwrap();
+        Snapshot {
+            patch: s.patch.clone(),
+            revision: self.revision(),
+            dirty: dirty(&s),
+            file: s.file.clone(),
+            can_undo: !s.undo.is_empty(),
+            can_redo: !s.redo.is_empty(),
+            disk_changed: s.disk_changed,
+            notice: s.notice.clone(),
+        }
+    }
+    fn changed(&self, s: &Inner, content: bool) {
+        if content {
+            self.link.apply(&s.patch);
+        }
+        self.revision.fetch_add(1, Ordering::Release);
+        let text = state(s);
+        for f in &s.listeners {
+            f(&text);
+        }
+    }
+    fn history(s: &mut Inner) {
+        if s.gesture == 0 || !s.gesture_saved {
+            s.undo.push(s.patch.clone());
+            if s.undo.len() > 200 {
+                s.undo.remove(0);
+            }
+            s.gesture_saved = true;
+        }
+        s.redo.clear();
+    }
+    fn notice(s: &mut Inner, text: String, error: bool) {
+        s.serial += 1;
+        s.notice = Some(Notice {
+            text,
+            error,
+            serial: s.serial,
+        });
+    }
+    pub fn edit<R>(&self, f: impl FnOnce(&mut Patch) -> R) -> R {
+        let mut s = self.inner.lock().unwrap();
+        let mut patch = (*s.patch).clone();
+        let result = f(&mut patch);
+        for m in &mut patch.modules {
+            for (p, v) in m.spec.params.iter().zip(&mut m.values) {
+                *v = p.clamp(*v);
+            }
+        }
+        if patch != *s.patch {
+            Self::history(&mut s);
+            s.patch = Arc::new(patch);
+            self.changed(&s, true);
+        }
+        result
+    }
+    pub fn begin_gesture(&self) {
+        let mut s = self.inner.lock().unwrap();
+        if s.gesture == 0 {
+            s.gesture_saved = false;
+        }
+        s.gesture += 1;
+    }
+    pub fn end_gesture(&self) {
+        let mut s = self.inner.lock().unwrap();
+        s.gesture = s.gesture.saturating_sub(1);
+        if s.gesture == 0 {
+            s.gesture_saved = false;
+        }
+    }
+    pub fn undo(&self) -> bool {
+        let mut s = self.inner.lock().unwrap();
+        if let Some(p) = s.undo.pop() {
+            let old = s.patch.clone();
+            s.redo.push(old);
+            s.patch = p;
+            s.gesture_saved = false;
+            self.changed(&s, true);
+            true
+        } else {
+            false
+        }
+    }
+    pub fn redo(&self) -> bool {
+        let mut s = self.inner.lock().unwrap();
+        if let Some(p) = s.redo.pop() {
+            let old = s.patch.clone();
+            s.undo.push(old);
+            s.patch = p;
+            s.gesture_saved = false;
+            self.changed(&s, true);
+            true
+        } else {
+            false
+        }
+    }
+    pub fn open(&self, path: &Path) -> Result<(), String> {
+        let mut s = self.inner.lock().unwrap();
+        let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let patch = Arc::new(Patch::parse(&text).map_err(|e| e.to_string())?);
+        s.patch = patch.clone();
+        s.clean = patch;
+        s.file = Some(path.into());
+        s.undo.clear();
+        s.redo.clear();
+        s.gesture = 0;
+        s.gesture_saved = false;
+        s.disk_changed = false;
+        s.notice = None;
+        s.pending = None;
+        s.stamp = stamp(path);
+        s.disk_text = Some(text);
+        self.changed(&s, true);
+        Ok(())
+    }
+    pub fn save(&self) -> Result<(), String> {
+        let mut s = self.inner.lock().unwrap();
+        let path = s.file.clone().ok_or("no file; use save_as first")?;
+        self.write(&mut s, &path)
+    }
+    pub fn save_as(&self, path: &Path) -> Result<(), String> {
+        let mut s = self.inner.lock().unwrap();
+        self.write(&mut s, path)
+    }
+    fn write(&self, s: &mut Inner, path: &Path) -> Result<(), String> {
+        use std::io::Write;
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let text = s.patch.to_text();
+        let temp = path.with_file_name(format!(
+            ".{}.{}.{}.tmp",
+            path.file_name()
+                .ok_or("file name required")?
+                .to_string_lossy(),
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let result = (|| -> std::io::Result<()> {
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+            fs::rename(&temp, path)
+        })();
+        if let Err(e) = result {
+            let _ = fs::remove_file(temp);
+            return Err(e.to_string());
+        }
+        s.file = Some(path.into());
+        s.clean = s.patch.clone();
+        s.disk_text = Some(text);
+        s.stamp = stamp(path);
+        s.pending = None;
+        s.disk_changed = false;
+        s.notice = None;
+        self.changed(s, false);
+        Ok(())
+    }
+    pub fn reload(&self) -> Result<(), String> {
+        let mut s = self.inner.lock().unwrap();
+        let path = s.file.clone().ok_or("no file to reload")?;
+        let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let patch = Arc::new(Patch::parse(&text).map_err(|e| e.to_string())?);
+        if patch != s.patch {
+            Self::history(&mut s);
+            s.patch = patch;
+        }
+        s.clean = s.patch.clone();
+        s.disk_text = Some(text);
+        s.stamp = stamp(&path);
+        s.pending = None;
+        s.disk_changed = false;
+        s.notice = None;
+        self.changed(&s, true);
+        Ok(())
+    }
+    pub fn poll_file(&self) {
+        let mut s = self.inner.lock().unwrap();
+        let Some(path) = s.file.clone() else {
+            return;
+        };
+        let current = stamp(&path);
+        if current == s.stamp && s.pending.is_none() {
+            return;
+        }
+        let text = match fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => {
+                let token = format!("read error: {e}");
+                if s.pending.as_ref() == Some(&token) {
+                    Self::notice(&mut s, token.clone(), true);
+                    s.pending = None;
+                    s.stamp = current;
+                    self.changed(&s, false);
+                } else {
+                    s.pending = Some(token);
+                }
+                return;
+            }
+        };
+        if s.disk_text.as_ref() == Some(&text) {
+            s.stamp = current;
+            s.pending = None;
+            return;
+        }
+        match Patch::parse(&text) {
+            Err(e) => {
+                if s.pending.as_ref() == Some(&text) {
+                    Self::notice(&mut s, e.to_string(), true);
+                    s.disk_changed = true;
+                    s.disk_text = Some(text);
+                    s.pending = None;
+                    s.stamp = current;
+                    self.changed(&s, false);
+                } else {
+                    s.pending = Some(text);
+                }
+            }
+            Ok(patch) => {
+                s.pending = None;
+                s.stamp = current;
+                s.disk_text = Some(text);
+                if patch == *s.patch {
+                    s.clean = s.patch.clone();
+                    s.disk_changed = false;
+                    s.notice = None;
+                    self.changed(&s, false);
+                    return;
+                }
+                if dirty(&s) {
+                    s.disk_changed = true;
+                    Self::notice(
+                        &mut s,
+                        "File changed on disk; reload to use it or save to keep your edits.".into(),
+                        false,
+                    );
+                    self.changed(&s, false);
+                } else {
+                    Self::history(&mut s);
+                    s.patch = Arc::new(patch);
+                    s.clean = s.patch.clone();
+                    s.disk_changed = false;
+                    Self::notice(&mut s, "Reloaded changes from disk.".into(), false);
+                    self.changed(&s, true);
+                }
+            }
+        }
+    }
+    pub fn to_state(&self) -> String {
+        state(&self.inner.lock().unwrap())
+    }
+    pub fn from_state(&self, text: &str) -> Result<(), String> {
+        let state = crate::patch::StateText::parse(text)?;
+        let patch = Arc::new(Patch::parse(&state.patch).map_err(|e| e.to_string())?);
+        let clean = if state.dirty {
+            Arc::new(Patch::parse(&state.baseline).map_err(|e| e.to_string())?)
+        } else {
+            patch.clone()
+        };
+        let file = state.file.map(PathBuf::from);
+        let disk_text = file.as_ref().and_then(|p| fs::read_to_string(p).ok());
+        let disk_changed = file.is_some()
+            && !disk_text
+                .as_ref()
+                .and_then(|t| Patch::parse(t).ok())
+                .is_some_and(|p| p == *patch);
+        let mut s = self.inner.lock().unwrap();
+        s.patch = patch;
+        s.clean = clean;
+        s.file = file;
+        s.stamp = s.file.as_ref().and_then(|p| stamp(p));
+        s.disk_text = disk_text;
+        s.disk_changed = disk_changed;
+        s.pending = None;
+        s.undo.clear();
+        s.redo.clear();
+        s.gesture = 0;
+        s.gesture_saved = false;
+        s.notice = None;
+        if disk_changed {
+            Self::notice(
+                &mut s,
+                "Restored patch differs from the file on disk.".into(),
+                false,
+            );
+        }
+        self.changed(&s, true);
+        Ok(())
+    }
+    pub fn on_change(&self, f: impl Fn(&str) + Send + 'static) {
+        self.inner.lock().unwrap().listeners.push(Box::new(f));
+    }
+}

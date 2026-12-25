@@ -1,0 +1,27 @@
+[plugin]
+id = "dev.example.patch-canvas"
+name = "Patch Canvas"
+vendor = "Example"
+kind = "instrument"
+[au]
+type = "aumu"
+subtype = "PtCv"
+manufacturer = "Exmp"
+[view]
+backend = "gpu"
+editor = "FngAdapter<Editor>"
+size = [1320, 820]
+resizable = true
+min_size = [900, 560]
+max_size = [2600, 1700]
+[params]
+run = { type = "bool", default = true, name = "Run" }
+level = { type = "float", range = [-60, 6], default = -6, unit = "dB", smooth = "20ms", name = "Level" }
+macro1 = { type = "float", range = [0, 1], default = 0, name = "Macro 1" }
+macro2 = { type = "float", range = [0, 1], default = 0, name = "Macro 2" }
+macro3 = { type = "float", range = [0, 1], default = 0, name = "Macro 3" }
+macro4 = { type = "float", range = [0, 1], default = 0, name = "Macro 4" }
+macro5 = { type = "float", range = [0, 1], default = 0, name = "Macro 5" }
+macro6 = { type = "float", range = [0, 1], default = 0, name = "Macro 6" }
+macro7 = { type = "float", range = [0, 1], default = 0, name = "Macro 7" }
+macro8 = { type = "float", range = [0, 1], default = 0, name = "Macro 8" }

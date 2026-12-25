@@ -1,0 +1,33 @@
+[package]
+name = "patch-canvas"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ferritron = { path = "/Users/asonas/ghq/github.com/Ztraqto/Ferritron/.worktrees/verify-macos-arm64/crates/ferritron", version = "2.5.0", features = ["vst3", "clap", "au", "standalone", "dsp", "fng"] }
+ferritron-graph = { path = "/Users/asonas/ghq/github.com/Ztraqto/Ferritron/.worktrees/verify-macos-arm64/crates/ferritron-graph" }
+toml = { version = "1", features = ["preserve_order"] }
+
+[features]
+alloc-check = ["ferritron/alloc-check"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release-fast]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true

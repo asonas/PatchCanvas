@@ -1,0 +1,56 @@
+name = "echo_pluck"
+
+cables = [
+  "osc.out -> filter.in",
+  "clock.gate -> env.gate",
+  "lfo.out -> filter.cutoff_cv",
+  "filter.out -> vca.in",
+  "env.out -> vca.cv",
+  "vca.out -> delay.in",
+  "delay.out -> out.left",
+]
+
+[modules.osc]
+type = "oscillator"
+waveform = "saw"
+frequency = 220.0
+amplitude = 0.25
+
+[modules.clock]
+type = "clock"
+rate = 2.0
+width = 0.25
+
+[modules.lfo]
+type = "lfo"
+rate = 0.5
+waveform = "sine"
+depth = 1.0
+offset = 0.0
+
+[modules.filter]
+type = "filter"
+mode = "lowpass"
+cutoff = 800.0
+resonance = 0.4
+
+[modules.env]
+type = "adsr_envelope"
+attack = 0.005
+decay = 0.12
+sustain = 0.25
+release = 0.15
+
+[modules.vca]
+type = "vca"
+gain = 0.0
+
+[modules.delay]
+type = "delay"
+time = 0.22
+feedback = 0.35
+mix = 0.35
+
+[modules.out]
+type = "output"
+level = 0.0
