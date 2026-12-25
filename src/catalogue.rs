@@ -1,4 +1,10 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    Audio,
+    Control,
+    Gate,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Source,
     Control,
@@ -22,6 +28,7 @@ pub struct ModuleSpec {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct PortSpec {
+    pub signal: Signal,
     pub key: &'static str,
     pub help: Text,
 }
@@ -85,6 +92,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         ],
         inputs: &[PortSpec {
+            signal: Signal::Control,
             key: "pitch_cv",
             help: Text {
                 en: "Pitch in octaves; 1.0 raises pitch by one octave.",
@@ -92,6 +100,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         }],
         outputs: &[PortSpec {
+            signal: Signal::Audio,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -129,6 +138,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         ],
         inputs: &[],
         outputs: &[PortSpec {
+            signal: Signal::Audio,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -159,6 +169,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         inputs: &[],
         outputs: &[
             PortSpec {
+                signal: Signal::Control,
                 key: "pitch_cv",
                 help: Text {
                     en: "Pitch in octaves; 1.0 raises pitch by one octave.",
@@ -166,6 +177,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
                 },
             },
             PortSpec {
+                signal: Signal::Gate,
                 key: "gate",
                 help: Text {
                     en: "Gate: zero or one.",
@@ -173,6 +185,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
                 },
             },
             PortSpec {
+                signal: Signal::Control,
                 key: "velocity",
                 help: Text {
                     en: "MIDI velocity, zero to one.",
@@ -223,6 +236,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         ],
         inputs: &[],
         outputs: &[PortSpec {
+            signal: Signal::Control,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -266,6 +280,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         ],
         inputs: &[],
         outputs: &[PortSpec {
+            signal: Signal::Gate,
             key: "gate",
             help: Text {
                 en: "Gate: zero or one.",
@@ -392,6 +407,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         ],
         inputs: &[PortSpec {
+            signal: Signal::Gate,
             key: "clock",
             help: Text {
                 en: "Advance on a rising edge.",
@@ -399,6 +415,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         }],
         outputs: &[PortSpec {
+            signal: Signal::Control,
             key: "pitch_cv",
             help: Text {
                 en: "Pitch in octaves; 1.0 raises pitch by one octave.",
@@ -460,6 +477,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         ],
         inputs: &[],
         outputs: &[PortSpec {
+            signal: Signal::Control,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -526,6 +544,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         ],
         inputs: &[PortSpec {
+            signal: Signal::Gate,
             key: "gate",
             help: Text {
                 en: "Gate: zero or one.",
@@ -533,6 +552,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         }],
         outputs: &[PortSpec {
+            signal: Signal::Control,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -575,6 +595,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         ],
         inputs: &[PortSpec {
+            signal: Signal::Control,
             key: "in",
             help: Text {
                 en: "Audio or control signal.",
@@ -582,6 +603,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         }],
         outputs: &[PortSpec {
+            signal: Signal::Control,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -631,6 +653,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         ],
         inputs: &[
             PortSpec {
+                signal: Signal::Audio,
                 key: "in",
                 help: Text {
                     en: "Audio or control signal.",
@@ -638,6 +661,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
                 },
             },
             PortSpec {
+                signal: Signal::Control,
                 key: "cutoff_cv",
                 help: Text {
                     en: "Cutoff modulation in octaves.",
@@ -646,6 +670,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         ],
         outputs: &[PortSpec {
+            signal: Signal::Audio,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -675,6 +700,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         }],
         inputs: &[
             PortSpec {
+                signal: Signal::Audio,
                 key: "in",
                 help: Text {
                     en: "Audio or control signal.",
@@ -682,6 +708,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
                 },
             },
             PortSpec {
+                signal: Signal::Control,
                 key: "cv",
                 help: Text {
                     en: "Audio or control signal.",
@@ -690,6 +717,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         ],
         outputs: &[PortSpec {
+            signal: Signal::Audio,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -757,6 +785,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         ],
         inputs: &[
             PortSpec {
+                signal: Signal::Audio,
                 key: "in1",
                 help: Text {
                     en: "Audio or control signal.",
@@ -764,6 +793,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
                 },
             },
             PortSpec {
+                signal: Signal::Audio,
                 key: "in2",
                 help: Text {
                     en: "Audio or control signal.",
@@ -771,6 +801,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
                 },
             },
             PortSpec {
+                signal: Signal::Audio,
                 key: "in3",
                 help: Text {
                     en: "Audio or control signal.",
@@ -778,6 +809,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
                 },
             },
             PortSpec {
+                signal: Signal::Audio,
                 key: "in4",
                 help: Text {
                     en: "Audio or control signal.",
@@ -786,6 +818,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         ],
         outputs: &[PortSpec {
+            signal: Signal::Audio,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -828,6 +861,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         ],
         inputs: &[PortSpec {
+            signal: Signal::Audio,
             key: "in",
             help: Text {
                 en: "Audio or control signal.",
@@ -835,6 +869,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         }],
         outputs: &[PortSpec {
+            signal: Signal::Audio,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -889,6 +924,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         ],
         inputs: &[PortSpec {
+            signal: Signal::Audio,
             key: "in",
             help: Text {
                 en: "Audio or control signal.",
@@ -896,6 +932,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         }],
         outputs: &[PortSpec {
+            signal: Signal::Audio,
             key: "out",
             help: Text {
                 en: "Audio or control signal.",
@@ -950,6 +987,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
             },
         ],
         inputs: &[PortSpec {
+            signal: Signal::Audio,
             key: "in",
             help: Text {
                 en: "Audio or control signal.",
@@ -958,6 +996,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         }],
         outputs: &[
             PortSpec {
+                signal: Signal::Audio,
                 key: "left",
                 help: Text {
                     en: "Audio or control signal.",
@@ -965,6 +1004,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
                 },
             },
             PortSpec {
+                signal: Signal::Audio,
                 key: "right",
                 help: Text {
                     en: "Audio or control signal.",
@@ -995,6 +1035,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         }],
         inputs: &[
             PortSpec {
+                signal: Signal::Audio,
                 key: "left",
                 help: Text {
                     en: "Audio or control signal.",
@@ -1002,6 +1043,7 @@ pub static CATALOGUE: &[ModuleSpec] = &[
                 },
             },
             PortSpec {
+                signal: Signal::Audio,
                 key: "right",
                 help: Text {
                     en: "Audio or control signal.",
