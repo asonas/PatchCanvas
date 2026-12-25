@@ -63,6 +63,7 @@ cargo test --lib --features alloc-check
 cargo run --release --manifest-path "$FERRITRON_HOME/Cargo.toml" -p ferritron-cli -- ferritron bundle patch-canvas --no-install
 ```
 
+できたプラグインとアプリは `target/bundled/` に入ります。
 `alloc-check` を付けたテストは、音の処理がメモリーを確保しない事も見ます。
 テストに `PATCH_CANVAS_SHOTS=<フォルダ>` を付けると、画面の画像を書き出します。
 
@@ -79,6 +80,7 @@ cargo run --release --manifest-path "$FERRITRON_HOME/Cargo.toml" -p ferritron-cl
 
 ## 決まった制限
 
-- 1 音ずつ鳴ります。和音は鳴りません。
+- 鍵盤で弾けるのは 1 音ずつで、和音は弾けません。
+- RUN の間は、DAW が止まっていても鳴ります。テンポにも合わせません。
 - DAW から動かせる値は、音量、RUN、Macro 1〜8 です。ほかの値は、`macro` モジュールをつないで動かします。
 - 輪になった接続には、64 サンプルの遅れが入ります。
