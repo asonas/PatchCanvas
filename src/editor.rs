@@ -16,6 +16,7 @@ use std::{
 };
 
 mod interaction;
+pub mod live;
 mod paint;
 #[cfg(test)]
 mod tests;
