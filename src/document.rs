@@ -28,6 +28,11 @@ pub struct Notice {
 }
 type Listener = Box<dyn Fn(&str) + Send>;
 type Stamp = (SystemTime, u64);
+struct Gesture {
+    patch: Arc<Patch>,
+    undo: Vec<Arc<Patch>>,
+    redo: Vec<Arc<Patch>>,
+}
 struct Inner {
     patch: Arc<Patch>,
     clean: Arc<Patch>,
@@ -36,6 +41,7 @@ struct Inner {
     redo: Vec<Arc<Patch>>,
     gesture: usize,
     gesture_saved: bool,
+    gesture_before: Option<Gesture>,
     disk_changed: bool,
     notice: Option<Notice>,
     serial: u64,
@@ -80,6 +86,7 @@ impl Document {
                 redo: vec![],
                 gesture: 0,
                 gesture_saved: false,
+                gesture_before: None,
                 disk_changed: false,
                 notice: None,
                 serial: 0,
@@ -156,6 +163,11 @@ impl Document {
         let mut s = self.inner.lock().unwrap();
         if s.gesture == 0 {
             s.gesture_saved = false;
+            s.gesture_before = Some(Gesture {
+                patch: s.patch.clone(),
+                undo: s.undo.clone(),
+                redo: s.redo.clone(),
+            });
         }
         s.gesture += 1;
     }
@@ -163,7 +175,30 @@ impl Document {
         let mut s = self.inner.lock().unwrap();
         s.gesture = s.gesture.saturating_sub(1);
         if s.gesture == 0 {
+            if let Some(before) = s.gesture_before.take()
+                && before.patch == s.patch
+                && s.gesture_saved
+            {
+                s.undo = before.undo;
+                s.redo = before.redo;
+                self.changed(&s, false);
+            }
             s.gesture_saved = false;
+        }
+    }
+    pub fn cancel_gesture(&self) {
+        let mut s = self.inner.lock().unwrap();
+        if let Some(before) = s.gesture_before.take() {
+            let changed = s.gesture_saved;
+            let content = before.patch != s.patch;
+            s.patch = before.patch;
+            s.undo = before.undo;
+            s.redo = before.redo;
+            s.gesture = 0;
+            s.gesture_saved = false;
+            if changed || content {
+                self.changed(&s, content);
+            }
         }
     }
     pub fn undo(&self) -> bool {
@@ -203,6 +238,7 @@ impl Document {
         s.redo.clear();
         s.gesture = 0;
         s.gesture_saved = false;
+        s.gesture_before = None;
         s.disk_changed = false;
         s.notice = None;
         s.pending = None;
@@ -375,6 +411,7 @@ impl Document {
         s.redo.clear();
         s.gesture = 0;
         s.gesture_saved = false;
+        s.gesture_before = None;
         s.notice = None;
         if disk_changed {
             Self::notice(
