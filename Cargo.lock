@@ -1182,7 +1182,9 @@ version = "0.1.0"
 dependencies = [
  "ferritron",
  "ferritron-graph",
+ "pollster",
  "toml",
+ "wgpu",
 ]
 
 [[package]]

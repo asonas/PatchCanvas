@@ -15,6 +15,10 @@ toml = { version = "1", features = ["preserve_order"] }
 [features]
 alloc-check = ["ferritron/alloc-check"]
 
+[dev-dependencies]
+wgpu = { version = "=30.0.1", default-features = false }
+pollster = "=1.0.1"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

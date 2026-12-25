@@ -1094,6 +1094,146 @@ fn bilingual_notices_and_patch_errors_keep_line_and_reason() {
 }
 
 #[test]
+fn gpu_matches_cpu_editor_retina() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter =
+        match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        {
+            Ok(adapter) => adapter,
+            Err(reason) => {
+                eprintln!("skipped GPU editor comparison: {reason}");
+                return;
+            }
+        };
+    let (device, queue) =
+        match pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())) {
+            Ok(pair) => pair,
+            Err(reason) => {
+                eprintln!("skipped GPU editor comparison: device unavailable: {reason}");
+                return;
+            }
+        };
+    // common.rs in ferritron-gpu-view uses this format for the macOS window.
+    let format = wgpu::TextureFormat::Bgra8Unorm;
+    let mut renderer = Renderer::new(&device, format);
+    let mut r = Rig::new();
+    r.set(Patch::parse(include_str!("../../patches/echo_pluck.patch")).unwrap());
+    let size = (2560, 1560);
+    for busy in [false, true] {
+        if busy {
+            let mut p = simple();
+            p.add("oscillator", [0.0, 180.0]);
+            p.connect(port("filter", 0), port("scale", 0)).unwrap();
+            p.connect(port("scale", 0), port("filter", 0)).unwrap();
+            r.set(p);
+            assert!(r.e.feedback.iter().any(|&feedback| feedback));
+            r.e.selected = vec!["filter".into()];
+            r.draw();
+            let value = r.action(|a| matches!(a, Action::Value(_, 1)));
+            r.click(value, Modifiers::default());
+            r.text("1.2k");
+            assert!(r.e.typing.is_some());
+            r.e.drag = Some(Drag::Cable {
+                fixed: Socket {
+                    port: port("osc", 0),
+                    output: true,
+                },
+                removed: None,
+            });
+            r.e.pointer = Point::new(720.0, 250.0);
+        }
+        let name = if busy { "14-gpu-busy" } else { "13-gpu" };
+        let scene = r.draw();
+        let cpu = CpuRenderer::new().render(&scene, size, 2.0);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(name),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        renderer.render(
+            &device,
+            &queue,
+            &mut encoder,
+            &view,
+            &scene,
+            RenderOptions::new(size).with_scale(2.0),
+        );
+        queue.submit([encoder.finish()]);
+        // This helper removes row padding and swaps BGRA to RGBA (gpu.rs).
+        let mut data = gpu::read_texture_rgba8(&device, &queue, &texture, size);
+        for pixel in data.as_chunks_mut::<4>().0 {
+            let alpha = pixel[3] as f32 / 255.0;
+            if alpha > 0.0 {
+                for channel in &mut pixel[..3] {
+                    *channel = ((*channel as f32 / alpha).clamp(0.0, 255.0) + 0.5) as u8;
+                }
+            }
+        }
+        let image = RgbaImage {
+            width: size.0,
+            height: size.1,
+            data,
+        };
+        if let Some(dir) = std::env::var_os("PATCH_CANVAS_SHOTS") {
+            let mut dir = std::path::PathBuf::from(dir);
+            if r.ui.language().starts_with("ja") {
+                dir = dir.join("ja");
+            }
+            std::fs::create_dir_all(&dir).unwrap();
+            image.save_png(dir.join(format!("{name}.png"))).unwrap();
+        }
+        assert_eq!(image.data.len(), cpu.data.len());
+        let max = image
+            .data
+            .iter()
+            .zip(&cpu.data)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        let mean = image
+            .data
+            .iter()
+            .zip(&cpu.data)
+            .map(|(a, b)| a.abs_diff(*b) as f64)
+            .sum::<f64>()
+            / image.data.len() as f64;
+        let bad = image
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(cpu.data.as_chunks::<4>().0)
+            .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 48))
+            .count();
+        eprintln!(
+            "{name}: {:?}: max {max}, mean {mean:.6}, pixels over 48: {bad}",
+            adapter.get_info()
+        );
+        // gpu_match.rs starts at mean 0.3 / 40 bad pixels for Retina shapes
+        // (text: 0.3 / 20). Apple M3 Metal measured 0.003006 / 0 for
+        // echo_pluck and 0.000770 / 0 for busy; keep the absolute bad-pixel
+        // cap rather than scaling it with this much larger image.
+        // Removing only the GPU's active cable was checked locally: mean
+        // 0.102271, 3532 bad pixels, and this assertion failed.
+        assert!(
+            mean <= 0.01 && bad <= 40,
+            "{name}: mean {mean:.6}, bad {bad}"
+        );
+    }
+}
+
+#[test]
 fn png_scenarios() {
     let Some(dir) = std::env::var_os("PATCH_CANVAS_SHOTS") else {
         return;
