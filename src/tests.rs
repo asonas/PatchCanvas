@@ -12,10 +12,13 @@ use std::{
 fn echo() -> Patch {
     Patch::parse(include_str!("../patches/echo_pluck.patch")).unwrap()
 }
+
 fn doc() -> Document {
     Document::new(Arc::new(Link::new()))
 }
+
 struct File(PathBuf);
+
 impl File {
     fn new() -> Self {
         static N: AtomicU64 = AtomicU64::new(0);
@@ -26,17 +29,20 @@ impl File {
         )))
     }
 }
+
 impl Drop for File {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
     }
 }
+
 fn port(id: &str, i: usize) -> Port {
     Port {
         module: id.into(),
         port: i,
     }
 }
+
 #[test]
 fn catalogue_roundtrip_and_documentation() {
     let mut p = echo();
@@ -84,6 +90,7 @@ fn catalogue_roundtrip_and_documentation() {
     assert_eq!(attack.parse("250 ms"), Some(0.25));
     assert!((freq.to_unit(freq.from_unit(0.5)) - 0.5).abs() < 0.001);
 }
+
 #[test]
 fn actionable_errors() {
     for (text, expected, names) in [
@@ -107,7 +114,7 @@ fn actionable_errors() {
             "unknown output port",
             "out",
         ),
-        ("name = [\n", "invalid TOML", "name, cables"),
+        ("name = [\n", "invalid TOML", "expected"),
     ] {
         let err = Patch::parse(text).unwrap_err();
         assert!(err.line.is_some(), "{err}");
@@ -162,7 +169,7 @@ fn diagnostic_spans_and_single_line_syntax() {
         ))
         .unwrap_err();
         assert_eq!(error.line, Some(4));
-        assert!(error.text.contains("sine, triangle, saw, square"));
+        assert!(error.text.en.contains("sine, triangle, saw, square"));
     }
 }
 
@@ -176,6 +183,7 @@ fn numeric_choices_match_labels() {
     assert_eq!(p.modules[1].values[0], 0.0);
     assert_eq!(Patch::parse(&p.to_text()).unwrap(), p);
 }
+
 #[test]
 fn geometry_and_arrangement() {
     let p = echo();
@@ -201,6 +209,7 @@ fn geometry_and_arrangement() {
     let p = Patch::parse(text).unwrap();
     assert!(p.modules[1].at[1] >= layout::size(p.modules[0].spec)[1] + 36.0);
 }
+
 #[test]
 fn feedback_and_edits() {
     assert!(echo().feedback_cables().iter().all(|b| !*b));
@@ -242,6 +251,7 @@ fn feedback_and_edits() {
     assert_eq!(p.module("scale").unwrap().values[0], 10.0);
     assert!(p.same_structure(&original));
 }
+
 #[test]
 fn gestures_dirty_and_state() {
     let d = doc();
@@ -266,6 +276,7 @@ fn gestures_dirty_and_state() {
     assert_eq!(other.to_state(), state);
     assert!(d.from_state("broken").is_err());
 }
+
 #[test]
 fn external_changes_and_atomic_save() {
     let file = File::new();
@@ -311,6 +322,7 @@ fn external_changes_and_atomic_save() {
     assert_eq!(revision, d.revision());
     assert!(!d.snapshot().disk_changed);
 }
+
 #[test]
 fn history_limit_and_callbacks() {
     let d = doc();
@@ -330,6 +342,7 @@ fn history_limit_and_callbacks() {
     assert_eq!(count, 200);
     assert_eq!(calls.load(Ordering::Relaxed), 405);
 }
+
 #[test]
 fn harness_silence_and_state() {
     use ferritron::testing::Harness;
@@ -350,6 +363,7 @@ fn harness_silence_and_state() {
     shared.sync_restore(other.instance()).unwrap();
     assert_eq!(shared.document.snapshot().patch.name, "saved test");
 }
+
 #[test]
 fn meters_keep_peaks_until_read() {
     let m = crate::Meters::default();
@@ -359,4 +373,208 @@ fn meters_keep_peaks_until_read() {
     assert_eq!(m.take(), [0.0, 0.0]);
     m.set_load(0.25);
     assert_eq!(m.load(), 0.25);
+}
+
+#[test]
+fn every_patch_diagnostic_has_both_languages_and_a_line() {
+    for (text, line) in [
+        ("name='x'\nbad=@", 2),
+        ("name='x'\nextra=0", 2),
+        ("name=0", 1),
+        ("name='x'\nmodules=[]", 2),
+        ("name='x'\n[modules.BAD]\ntype='noise'", 2),
+        ("name='x'\nmodules.a=0", 2),
+        ("name='x'\n[modules.a]\ntype='missing'", 3),
+        ("name='x'\n[modules.a]\ntype='noise'\nextra=0", 4),
+        ("name='x'\n[modules.a]\ntype='filter'\ncutoff=9999999", 4),
+        ("name='x'\n[modules.a]\ntype='filter'\ncutoff='abc'", 4),
+        (
+            "name='x'\n[modules.a]\ntype='oscillator'\nwaveform='pulse'",
+            4,
+        ),
+        ("name='x'\n[modules.a]\ntype='noise'\nat=[0]", 4),
+        ("name='x'\n[modules.a]\ntype='noise'\nat=[nan,0]", 4),
+        ("name='x'\ncables=0", 2),
+        ("name='x'\ncables=[0]", 2),
+        ("name='x'\ncables=['a']", 2),
+        ("name='x'\ncables=['a -> a']", 2),
+        ("name='x'\ncables=['missing.out -> a.in']", 2),
+        (
+            "name='x'\ncables=['a.bad -> a.in']\n[modules.a]\ntype='scale'",
+            2,
+        ),
+        (
+            "name='x'\ncables=['a.out -> a.bad']\n[modules.a]\ntype='scale'",
+            2,
+        ),
+        (
+            "name='x'\ncables=['a.out -> a.in', 'a.out -> a.in']\n[modules.a]\ntype='scale'",
+            2,
+        ),
+    ] {
+        let error = Patch::parse(text).unwrap_err();
+        assert_eq!(error.line, Some(line), "{text}");
+        let message = crate::message::Message::from(error);
+        assert!(message.en.starts_with(&format!("line {line}:")));
+        assert!(message.ja.starts_with(&format!("{line} 行目:")));
+        assert!(
+            message
+                .ja
+                .chars()
+                .any(|c| ('\u{3040}'..='\u{30ff}').contains(&c)),
+            "{}",
+            message.ja
+        );
+    }
+}
+
+#[test]
+fn value_diagnostics_keep_value_and_range() {
+    for (body, en, ja) in [
+        (
+            "[modules.filter]\ntype='filter'\ncutoff=9999999",
+            "filter.cutoff: 9999999 is out of range (20..20000 Hz)",
+            "filter.cutoff: 9999999 は範囲外です（20〜20000 Hz）",
+        ),
+        (
+            "[modules.filter]\ntype='filter'\ncutoff='abc'",
+            "filter.cutoff: \"abc\" is not a number (20..20000 Hz)",
+            "filter.cutoff: \"abc\" を数として読めません（20〜20000 Hz）",
+        ),
+        (
+            "[modules.osc]\ntype='oscillator'\nwaveform='pulse'",
+            "osc.waveform: \"pulse\" is not a choice (sine, triangle, saw, square)",
+            "osc.waveform: \"pulse\" は選べません（sine、triangle、saw、square）",
+        ),
+    ] {
+        let error = Patch::parse(&format!("name='x'\n{body}")).unwrap_err();
+        assert_eq!(error.text.en, en);
+        assert_eq!(error.text.ja, ja);
+    }
+}
+
+#[test]
+fn state_io_and_edit_diagnostics_are_bilingual() {
+    use crate::message::Message;
+    for text in [
+        "patch=@",
+        "",
+        "patch=''",
+        "patch=''\ndirty=true",
+        "patch=''\ndirty=false\nfile=0",
+    ] {
+        let error = crate::patch::StateText::parse(text).err().unwrap();
+        assert!(!error.en.is_empty());
+        assert!(
+            error
+                .ja
+                .chars()
+                .any(|c| ('\u{3040}'..='\u{30ff}').contains(&c))
+        );
+    }
+    for kind in [
+        std::io::ErrorKind::NotFound,
+        std::io::ErrorKind::PermissionDenied,
+        std::io::ErrorKind::IsADirectory,
+        std::io::ErrorKind::ReadOnlyFilesystem,
+        std::io::ErrorKind::StorageFull,
+        std::io::ErrorKind::Other,
+    ] {
+        let error = Message::from(std::io::Error::new(kind, "original English reason"));
+        assert_eq!(error.en, "original English reason");
+        assert!(
+            error
+                .ja
+                .chars()
+                .any(|c| ('\u{3040}'..='\u{30ff}').contains(&c))
+        );
+        assert_eq!(
+            error.ja.contains("（original English reason）"),
+            kind == std::io::ErrorKind::Other
+        );
+        assert_eq!(error.to_string(), error.en);
+        assert_eq!(error.get("ja-JP"), error.ja);
+        assert_eq!(error.get("en"), error.en);
+    }
+    let mut patch =
+        Patch::parse("name='x'\n[modules.a]\ntype='scale'\n[modules.b]\ntype='scale'").unwrap();
+    for (old, new) in [("a", "BAD"), ("a", "b"), ("missing", "new")] {
+        let error = patch.rename(old, new).unwrap_err();
+        assert!(!error.en.is_empty());
+        assert!(
+            error
+                .ja
+                .chars()
+                .any(|c| ('\u{3040}'..='\u{30ff}').contains(&c))
+        );
+    }
+    for (id, port) in [("missing", 0), ("a", 99)] {
+        let error = patch
+            .connect(
+                crate::patch::Port {
+                    module: id.into(),
+                    port,
+                },
+                crate::patch::Port {
+                    module: "b".into(),
+                    port: 0,
+                },
+            )
+            .unwrap_err();
+        assert!(!error.0.en.is_empty());
+        assert!(
+            error
+                .0
+                .ja
+                .chars()
+                .any(|c| ('\u{3040}'..='\u{30ff}').contains(&c))
+        );
+    }
+}
+
+#[test]
+fn document_diagnostics_preserve_messages_and_syntax_reasons() {
+    use crate::message::Message;
+    let document = doc();
+    let missing = File::new();
+    for error in [
+        document.save().unwrap_err(),
+        document.reload().unwrap_err(),
+        document.save_as(std::path::Path::new("/")).unwrap_err(),
+        document.open(&missing.0).unwrap_err(),
+        document
+            .save_as(&missing.0.join("child.patch"))
+            .unwrap_err(),
+    ] {
+        assert!(!error.en.is_empty());
+        assert!(
+            error
+                .ja
+                .chars()
+                .any(|c| ('\u{3040}'..='\u{30ff}').contains(&c))
+        );
+    }
+    let invalid = "name='x'\n\nbroken=@";
+    let reason = invalid
+        .parse::<toml::Table>()
+        .unwrap_err()
+        .message()
+        .replace(['\n', '\r'], " ");
+    fs::write(&missing.0, invalid).unwrap();
+    let error = document.open(&missing.0).unwrap_err();
+    assert!(error.en.starts_with("line 3: invalid TOML:"));
+    assert!(error.ja.starts_with("3 行目: TOML として読めません"));
+    assert!(error.ja.contains(&format!("（{reason}）")));
+    let state = crate::patch::StateText {
+        patch: invalid.into(),
+        baseline: invalid.into(),
+        dirty: false,
+        file: None,
+    }
+    .encode();
+    assert_eq!(document.from_state(&state).unwrap_err(), error);
+    let message =
+        Message::new("changed English wording", "元の日本語").prefix("Context: ", "前置き: ");
+    document.report(message.clone(), true);
+    assert_eq!(document.snapshot().notice.unwrap().text, message);
 }

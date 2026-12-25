@@ -1,4 +1,10 @@
-use crate::{Shared, catalogue::*, document::Snapshot, layout, patch::*};
+use crate::{
+    Shared,
+    catalogue::*,
+    document::{Notice, Snapshot},
+    layout,
+    patch::*,
+};
 use ferritron::gpu_view::{
     Button, Cursor, FileDialog, FileRequest, FngEditor, Input, Key, Modifiers, RedrawHandle, Ui,
     fng::*,
@@ -21,12 +27,18 @@ const TITLE: u32 = 0xdbdee0;
 const LABEL: u32 = 0x85888b;
 const VALUE: u32 = 0xc4c6c8;
 const RED: u32 = 0xdf3841;
+const SCROLL_POINTS: f32 = if cfg!(target_os = "macos") {
+    10.0
+} else {
+    40.0
+};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Socket {
     port: Port,
     output: bool,
 }
+
 #[derive(Clone)]
 enum Action {
     New,
@@ -48,10 +60,12 @@ enum Action {
     Delete,
     Zoom,
 }
+
 struct Hit {
     rect: Rect,
     action: Action,
 }
+
 enum Drag {
     Pan {
         start: Point,
@@ -92,6 +106,7 @@ enum Drag {
         start: Point,
     },
 }
+
 struct Typing {
     id: String,
     param: Option<usize>,
@@ -108,7 +123,6 @@ pub struct Editor {
     regular: FontChain,
     bold: FontChain,
     shared: Option<Arc<Shared>>,
-    instance: Option<ferritron::InstanceHandle>,
     redraw: RedrawHandle,
     snapshot: Option<Snapshot>,
     feedback: Vec<bool>,
@@ -127,19 +141,66 @@ pub struct Editor {
     right_scroll: f32,
     left_height: f32,
     right_height: f32,
-    notice: Option<(String, bool)>,
+    notice: Option<Notice>,
     confirm: Option<(bool, u64)>,
     kept_disk: Option<u64>,
     request: Option<(FileRequest, bool, u64)>,
     run: bool,
     peaks: [f32; 2],
+    bars: [f32; 2],
     meter_time: Instant,
-    poll_time: Cell<Instant>,
     revision: Cell<u64>,
     last_size: [f32; 2],
 }
 
 impl Editor {
+    fn standalone(&self) -> bool {
+        self.shared
+            .as_ref()
+            .is_some_and(|s| s.standalone.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    fn message<'a>(ui: &Ui, en: &'a str, ja: &'a str) -> &'a str {
+        if ui.language().starts_with("ja") {
+            ja
+        } else {
+            en
+        }
+    }
+
+    fn controls(&self, ui: &Ui) -> Vec<&'static str> {
+        let mut lines = vec![
+            Self::message(ui, "Drag background: pan", "背景をドラッグ: 移動"),
+            Self::message(ui, "Shift + drag: select", "Shift + ドラッグ: 範囲選択"),
+            Self::message(
+                ui,
+                "Cmd/Ctrl + wheel: zoom",
+                "Cmd/Ctrl + スクロール: 拡大縮小",
+            ),
+            Self::message(
+                ui,
+                "F: fit   Cmd/Ctrl+0: 100%",
+                "F: 全体表示  Cmd/Ctrl+0: 100%",
+            ),
+            Self::message(ui, "Delete: remove", "Delete: 削除"),
+            Self::message(ui, "Cmd/Ctrl+D: duplicate", "Cmd/Ctrl+D: 複製"),
+            Self::message(ui, "Cmd/Ctrl+Z: undo", "Cmd/Ctrl+Z: 取り消し"),
+        ];
+        if self.standalone() {
+            lines.extend([
+                Self::message(ui, "Cmd/Ctrl+S: save", "Cmd/Ctrl+S: 保存"),
+                Self::message(
+                    ui,
+                    "Shift+Cmd/Ctrl+S: save as",
+                    "Shift+Cmd/Ctrl+S: 別名で保存",
+                ),
+                Self::message(ui, "Cmd/Ctrl+O: open", "Cmd/Ctrl+O: 開く"),
+                Self::message(ui, "Space: toggle RUN", "Space: RUN 切り替え"),
+            ]);
+        }
+        lines
+    }
+
     fn canvas(ui: &Ui) -> Rect {
         let (left, right) = if ui.width() < 1100.0 {
             (180.0, 230.0)
@@ -153,12 +214,15 @@ impl Editor {
             (ui.height() as f32 - 56.0).max(1.0),
         )
     }
+
     fn world(&self, p: Point) -> Point {
         (p - self.pan) * (1.0 / self.zoom)
     }
+
     fn screen(&self, p: Point) -> Point {
         self.pan + p * self.zoom
     }
+
     fn fit(&mut self, patch: &Patch, ui: &Ui, initial: bool) {
         let c = Self::canvas(ui);
         if let Some([x, y, w, h]) = layout::bounds(patch) {
@@ -175,25 +239,19 @@ impl Editor {
         }
         self.fitted = true;
     }
+
     fn zoom_at(&mut self, at: Point, zoom: f32) {
         let p = self.world(at);
         self.zoom = zoom.clamp(0.25, 3.0);
         self.pan = at - p * self.zoom;
     }
+
     fn refresh(&mut self, ui: &Ui) {
         self.shared = ui.instance().and_then(|i| i.shared::<Shared>());
         let Some(s) = self.shared.clone() else {
             self.snapshot = None;
             return;
         };
-        if let Some(i) = ui.instance() {
-            let _ = s.sync_restore(i);
-        }
-        if self.poll_time.get().elapsed() >= Duration::from_millis(100) {
-            s.document.poll_file();
-            self.poll_time.set(Instant::now());
-        }
-        s.link.collect();
         if self
             .snapshot
             .as_ref()
@@ -220,6 +278,7 @@ impl Editor {
         }
         self.run = ui.value("run") >= 0.5;
     }
+
     fn socket_at(patch: &Patch, socket: &Socket) -> Option<Point> {
         let m = patch.module(&socket.port.module)?;
         let at = if socket.output {
@@ -229,6 +288,7 @@ impl Editor {
         };
         Some(Point::new(at[0], at[1]))
     }
+
     fn port_hit(
         &self,
         patch: &Patch,
@@ -271,6 +331,7 @@ impl Editor {
             output,
         })
     }
+
     fn node_hit<'a>(&self, patch: &'a Patch, point: Point) -> Option<&'a Module> {
         let p = self.world(point);
         patch
@@ -279,6 +340,7 @@ impl Editor {
             .rev()
             .find(|m| node_rect(m).contains(p))
     }
+
     fn target(&self, patch: &Patch, fixed: &Socket) -> Option<Socket> {
         if let Some(port) = self.port_hit(patch, self.pointer, 16.0, Some(!fixed.output)) {
             return Some(port);
@@ -312,6 +374,7 @@ impl Editor {
                 output: !fixed.output,
             })
     }
+
     fn add(&mut self, kind: &'static str, at: Point, ui: &Ui) {
         let Some(s) = &self.shared else {
             return;
@@ -375,7 +438,6 @@ impl FngEditor for Editor {
             regular,
             bold,
             shared: None,
-            instance: ui.instance().cloned(),
             redraw: ui.redraw_handle(),
             snapshot: None,
             feedback: vec![],
@@ -400,17 +462,19 @@ impl FngEditor for Editor {
             request: None,
             run: false,
             peaks: [0.0; 2],
+            bars: [0.0; 2],
             meter_time: Instant::now(),
-            poll_time: Cell::new(Instant::now()),
             revision: Cell::new(0),
             last_size: [ui.width() as f32, ui.height() as f32],
         };
         editor.refresh(ui);
         editor
     }
+
     fn background(&self) -> Color {
         Color::hex(BG)
     }
+
     fn draw(&mut self, scene: &mut Scene, ui: &Ui) {
         let size = [ui.width() as f32, ui.height() as f32];
         if size != self.last_size {
@@ -444,27 +508,25 @@ impl FngEditor for Editor {
         self.paint_top(scene, ui, &snap);
         self.paint_typing(scene, ui);
     }
+
     fn input(&mut self, event: &Input, ui: &Ui) -> bool {
         self.handle(event, ui)
     }
+
     fn wants_key(&self, key: Key, m: Modifiers) -> bool {
-        self.typing.is_some()
+        (self.typing.is_some() && !m.ctrl)
             || matches!(key, Key::Delete | Key::Backspace | Key::Escape)
-            || (m.ctrl && matches!(key, Key::Character('Z' | 'S' | 'O' | 'D' | 'A' | '0')))
+            || (m.ctrl && matches!(key, Key::Character('Z' | 'D' | 'A' | '0')))
+            || (self.standalone() && m.ctrl && matches!(key, Key::Character('S' | 'O')))
+            || (self.standalone() && !m.ctrl && !m.alt && key == Key::Space)
             || (!m.ctrl && !m.alt && key == Key::Character('F'))
     }
+
     fn next_frame(&self) -> Option<Duration> {
-        if let Some(s) = &self.shared {
-            if self.poll_time.get().elapsed() >= Duration::from_millis(100) {
-                if let Some(i) = &self.instance {
-                    let _ = s.sync_restore(i);
-                }
-                s.document.poll_file();
-                self.poll_time.set(Instant::now());
-            }
-            if s.document.revision() != self.revision.get() {
-                self.redraw.request();
-            }
+        if let Some(s) = &self.shared
+            && s.document.revision() != self.revision.get()
+        {
+            self.redraw.request();
         }
         if self.drag.is_some() {
             Some(Duration::ZERO)
@@ -480,10 +542,12 @@ fn node_rect(m: &Module) -> Rect {
     let [w, h] = layout::size(m.spec);
     Rect::new(m.at[0], m.at[1], w, h)
 }
+
 fn curve(a: Point, b: Point) -> [Point; 4] {
     let d = ((b.x - a.x).abs() * 0.5).max(if b.x < a.x { 70.0 } else { 40.0 });
     [a, a + Point::new(d, 0.0), b - Point::new(d, 0.0), b]
 }
+
 fn bezier(c: [Point; 4], t: f32) -> Point {
     let a = c[0].lerp(c[1], t);
     let b = c[1].lerp(c[2], t);

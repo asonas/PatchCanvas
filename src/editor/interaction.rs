@@ -1,12 +1,65 @@
 use super::*;
 
 impl Editor {
+    fn cursor(&self, ui: &Ui) -> Cursor {
+        if self
+            .typing
+            .as_ref()
+            .is_some_and(|t| t.rect.contains(self.pointer))
+        {
+            return Cursor::Text;
+        }
+        match self.drag {
+            Some(Drag::Pan { .. }) => return Cursor::Grabbing,
+            Some(Drag::Value { .. } | Drag::Slider { .. } | Drag::Host { .. }) => {
+                return Cursor::ResizeVertical;
+            }
+            Some(Drag::Cable { .. }) => return Cursor::Crosshair,
+            Some(_) => return Cursor::Move,
+            None => {}
+        }
+        if let Some(hit) = self
+            .hits
+            .iter()
+            .rev()
+            .find(|h| h.rect.contains(self.pointer))
+        {
+            return match hit.action {
+                Action::Value(..) | Action::Slider(..) | Action::Host(..) => Cursor::ResizeVertical,
+                _ => Cursor::Hand,
+            };
+        }
+        if Self::canvas(ui).contains(self.pointer) {
+            if let Some(snap) = &self.snapshot {
+                if self
+                    .port_hit(&snap.patch, self.pointer, 10.0, None)
+                    .is_some()
+                {
+                    return Cursor::Crosshair;
+                }
+                if let Some(module) = self.node_hit(&snap.patch, self.pointer) {
+                    let local = self.world(self.pointer) - Point::new(module.at[0], module.at[1]);
+                    if module.spec.params.iter().enumerate().any(|(i, _)| {
+                        let y = layout::param_y(i);
+                        local.x > layout::WIDTH - 85.0 && local.y >= y - 10.0 && local.y < y + 4.0
+                    }) {
+                        return Cursor::ResizeVertical;
+                    }
+                    return Cursor::Arrow;
+                }
+            }
+            return Cursor::Grab;
+        }
+        Cursor::Arrow
+    }
+
     fn begin_gesture(&mut self) {
         if let Some(s) = &self.shared {
             self.gesture_before = Some(s.document.snapshot().patch);
             s.document.begin_gesture();
         }
     }
+
     fn end_gesture(&mut self, cancel: bool) {
         if self.gesture_before.take().is_some()
             && let Some(s) = &self.shared
@@ -18,6 +71,7 @@ impl Editor {
             }
         }
     }
+
     pub(super) fn receive_file(&mut self, ui: &Ui) {
         let answer = self
             .request
@@ -31,8 +85,9 @@ impl Editor {
             && let Some(s) = &self.shared
         {
             if !save && s.document.revision() != revision {
-                self.notice = Some((
-                    "Patch changed while choosing a file; open it again.".into(),
+                self.notice = Some(Notice::new(
+                    "Patch changed while choosing a file; open it again.",
+                    "ファイルを選んでいる間にパッチが変わりました。もう一度開いてください。",
                     false,
                 ));
                 return;
@@ -53,11 +108,12 @@ impl Editor {
                         self.right_scroll = 0.0;
                     }
                 }
-                Err(e) => self.notice = Some((e, true)),
+                Err(e) => self.notice = Some(Notice::error(e)),
             }
         }
         self.refresh(ui);
     }
+
     fn file(&mut self, save: bool, save_as: bool, ui: &Ui) {
         if self.request.is_some() {
             return;
@@ -69,13 +125,13 @@ impl Editor {
         if save && !save_as && snap.file.is_some() {
             match s.document.save() {
                 Ok(()) => self.notice = None,
-                Err(e) => self.notice = Some((e, true)),
+                Err(e) => self.notice = Some(Notice::error(e)),
             };
             return;
         }
         let dialog = if save {
             FileDialog::save(
-                "Save patch",
+                Self::message(ui, "Save patch", "パッチを保存"),
                 &snap
                     .file
                     .as_ref()
@@ -84,14 +140,15 @@ impl Editor {
                     .unwrap_or_else(|| format!("{}.patch", snap.patch.name)),
             )
         } else {
-            FileDialog::open("Open patch")
+            FileDialog::open(Self::message(ui, "Open patch", "パッチを開く"))
         };
         self.request = Some((
-            ui.file_dialog(dialog.filter("Patch", &["patch"])),
+            ui.file_dialog(dialog.filter(Self::message(ui, "Patch", "パッチ"), &["patch"])),
             save,
             snap.revision,
         ));
     }
+
     fn destructive(&mut self, open: bool, ui: &Ui) {
         let Some(s) = self.shared.clone() else {
             return;
@@ -99,7 +156,11 @@ impl Editor {
         let snap = s.document.snapshot();
         if snap.dirty && self.confirm != Some((open, snap.revision)) {
             self.confirm = Some((open, snap.revision));
-            self.notice = Some(("もう一度押すと変更を捨てる".into(), false));
+            self.notice = Some(Notice::new(
+                "Press again to discard changes.",
+                "もう一度押すと変更を捨てる",
+                false,
+            ));
             return;
         }
         self.confirm = None;
@@ -121,7 +182,7 @@ impl Editor {
             }
             .encode();
             if let Err(e) = s.document.from_state(&state) {
-                self.notice = Some((e, true));
+                self.notice = Some(Notice::error(e));
             }
             self.selected.clear();
             self.cable = None;
@@ -130,6 +191,7 @@ impl Editor {
             self.right_scroll = 0.0;
         }
     }
+
     fn type_value(
         &mut self,
         id: String,
@@ -155,6 +217,7 @@ impl Editor {
         });
         ui.set_text_input(Some((rect.x as f64 + 4.0, rect.bottom() as f64)));
     }
+
     fn commit_text(&mut self, ui: &Ui) -> bool {
         let Some(t) = self.typing.take() else {
             return true;
@@ -166,17 +229,16 @@ impl Editor {
             let snap = s.document.snapshot();
             if let Some(m) = snap.patch.module(&t.id).filter(|m| m.spec == t.spec) {
                 let spec = &m.spec.params[i];
-                if let Some(value) = spec.parse(&t.text) {
-                    s.document.edit(|p| p.set_value(&t.id, i, value));
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "{}: invalid or out of range value {:?}",
-                        spec.name, t.text
-                    ))
-                }
+                spec.parse(&t.text)
+                    .ok_or_else(|| crate::message::value_error(spec, &t.text, spec.name))
+                    .map(|value| {
+                        s.document.edit(|p| p.set_value(&t.id, i, value));
+                    })
             } else {
-                Err("Module no longer exists".into())
+                Err(crate::message::Message::new(
+                    "Module no longer exists",
+                    "モジュールが見つかりません",
+                ))
             }
         } else {
             let name = t.text.trim();
@@ -198,11 +260,12 @@ impl Editor {
                 true
             }
             Err(e) => {
-                self.notice = Some((e, true));
+                self.notice = Some(Notice::error(e));
                 false
             }
         }
     }
+
     fn text_key(&mut self, key: Key, m: Modifiers, ui: &Ui) {
         if key == Key::Enter {
             self.commit_text(ui);
@@ -262,6 +325,7 @@ impl Editor {
             _ => {}
         }
     }
+
     fn delete(&mut self) {
         if let Some(s) = &self.shared {
             let cable = self.cable.take();
@@ -275,6 +339,7 @@ impl Editor {
             self.right_scroll = 0.0;
         }
     }
+
     fn duplicate(&mut self) {
         if let Some(s) = &self.shared {
             self.selected = s.document.edit(|p| p.duplicate(&self.selected));
@@ -282,9 +347,11 @@ impl Editor {
             self.cable = None;
         }
     }
+
     fn host_set(key: &str, track: Rect, point: Point, ui: &Ui) {
         ui.set_normalized(key, ((point.x - track.x) / track.w).clamp(0.0, 1.0) as f64);
     }
+
     fn action(&mut self, a: Action, point: Point, double: bool, ui: &Ui) {
         let Some(s) = self.shared.clone() else {
             return;
@@ -304,7 +371,7 @@ impl Editor {
             }
             Action::Reload => match s.document.reload() {
                 Ok(()) => self.notice = None,
-                Err(e) => self.notice = Some((e, true)),
+                Err(e) => self.notice = Some(Notice::error(e)),
             },
             Action::Keep => {
                 self.kept_disk = Some(
@@ -376,6 +443,7 @@ impl Editor {
             }
         }
     }
+
     fn set_slider(&self, id: &str, param: usize, track: Rect, point: Point) {
         if let Some(s) = &self.shared {
             let snap = s.document.snapshot();
@@ -387,6 +455,7 @@ impl Editor {
             }
         }
     }
+
     fn cancel(&mut self, ui: &Ui) {
         if self.typing.take().is_some() {
             ui.set_text_input(None);
@@ -403,6 +472,7 @@ impl Editor {
         }
         self.confirm = None;
     }
+
     fn press(&mut self, point: Point, button: Button, m: Modifiers, double: bool, ui: &Ui) {
         if self.typing.is_some() {
             if self.typing.as_ref().unwrap().rect.contains(point) {
@@ -565,6 +635,7 @@ impl Editor {
             });
         }
     }
+
     fn motion(&mut self, point: Point, m: Modifiers, ui: &Ui) {
         let Some(mut drag) = self.drag.take() else {
             return;
@@ -635,6 +706,7 @@ impl Editor {
         }
         self.drag = Some(drag);
     }
+
     fn release(&mut self, point: Point, button: Button, ui: &Ui) {
         let expected = match &self.drag {
             Some(Drag::Pan { button, .. }) => *button,
@@ -690,7 +762,7 @@ impl Editor {
                             (target.port, fixed.port)
                         };
                         if let Err(e) = p.connect(from, to) {
-                            self.notice = Some((e.to_string(), true));
+                            self.notice = Some(Notice::error(e.0));
                         }
                     }
                 });
@@ -705,6 +777,7 @@ impl Editor {
             _ => {}
         }
     }
+
     pub(super) fn handle(&mut self, event: &Input, ui: &Ui) -> bool {
         self.refresh(ui);
         if self.shared.is_none() {
@@ -773,16 +846,19 @@ impl Editor {
                     if modifiers.ctrl {
                         self.zoom_at(point, self.zoom * 1.1f32.powf(delta as f32));
                     } else {
-                        self.pan =
-                            self.pan + Point::new(delta_x as f32 * 40.0, delta as f32 * 40.0);
+                        self.pan = self.pan
+                            + Point::new(
+                                delta_x as f32 * SCROLL_POINTS,
+                                delta as f32 * SCROLL_POINTS,
+                            );
                     }
                 } else if x < c.x as f64 {
-                    self.left_scroll = (self.left_scroll - delta as f32 * 40.0).clamp(
+                    self.left_scroll = (self.left_scroll - delta as f32 * SCROLL_POINTS).clamp(
                         0.0,
                         (self.left_height - (ui.height() as f32 - 176.0)).max(0.0),
                     );
                 } else {
-                    self.right_scroll = (self.right_scroll - delta as f32 * 40.0)
+                    self.right_scroll = (self.right_scroll - delta as f32 * SCROLL_POINTS)
                         .clamp(0.0, (self.right_height - c.h).max(0.0));
                 }
             }
@@ -806,6 +882,10 @@ impl Editor {
                     return false;
                 } else if matches!(key, Key::Delete | Key::Backspace) {
                     self.delete();
+                } else if key == Key::Space {
+                    if !repeat {
+                        self.action(Action::Run, self.pointer, false, ui);
+                    }
                 } else if let Key::Character(c) = key {
                     match c {
                         'Z' if modifiers.ctrl => {
@@ -862,25 +942,7 @@ impl Editor {
             _ => return false,
         }
         self.refresh(ui);
-        ui.set_cursor(
-            if self
-                .typing
-                .as_ref()
-                .is_some_and(|t| t.rect.contains(self.pointer))
-            {
-                Cursor::Text
-            } else if matches!(self.drag, Some(Drag::Pan { .. })) {
-                Cursor::Grabbing
-            } else if self.drag.is_some() {
-                Cursor::Move
-            } else if self.hits.iter().any(|h| h.rect.contains(self.pointer)) {
-                Cursor::Hand
-            } else if Self::canvas(ui).contains(self.pointer) {
-                Cursor::Grab
-            } else {
-                Cursor::Arrow
-            },
-        );
+        ui.set_cursor(self.cursor(ui));
         true
     }
 }

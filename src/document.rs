@@ -1,4 +1,4 @@
-use crate::{engine, patch::Patch};
+use crate::{engine, message::Message, patch::Patch};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -20,19 +20,46 @@ pub struct Snapshot {
     pub disk_changed: bool,
     pub notice: Option<Notice>,
 }
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
-    pub text: String,
+    pub text: Message,
     pub error: bool,
     pub serial: u64,
 }
+
+impl Notice {
+    pub fn new(en: impl Into<String>, ja: impl Into<String>, error: bool) -> Self {
+        Self {
+            text: Message::new(en, ja),
+            error,
+            serial: 0,
+        }
+    }
+
+    pub fn localized(&self, language: &str) -> &str {
+        self.text.get(language)
+    }
+
+    pub fn error(text: Message) -> Self {
+        Self {
+            text,
+            error: true,
+            serial: 0,
+        }
+    }
+}
+
 type Listener = Box<dyn Fn(&str) + Send>;
+
 type Stamp = (SystemTime, u64);
+
 struct Gesture {
     patch: Arc<Patch>,
     undo: Vec<Arc<Patch>>,
     redo: Vec<Arc<Patch>>,
 }
+
 struct Inner {
     patch: Arc<Patch>,
     clean: Arc<Patch>,
@@ -50,18 +77,22 @@ struct Inner {
     pending: Option<String>,
     listeners: Vec<Listener>,
 }
+
 pub struct Document {
     inner: Mutex<Inner>,
     revision: AtomicU64,
     link: Arc<engine::Link>,
 }
+
 fn stamp(path: &Path) -> Option<Stamp> {
     let m = fs::metadata(path).ok()?;
     Some((m.modified().ok()?, m.len()))
 }
+
 fn dirty(s: &Inner) -> bool {
     *s.patch != *s.clean
 }
+
 fn state(s: &Inner) -> String {
     crate::patch::StateText {
         patch: s.patch.to_text(),
@@ -71,6 +102,7 @@ fn state(s: &Inner) -> String {
     }
     .encode()
 }
+
 impl Document {
     pub fn new(link: Arc<engine::Link>) -> Self {
         let patch = Arc::new(
@@ -99,9 +131,11 @@ impl Document {
             link,
         }
     }
+
     pub fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
+
     pub fn snapshot(&self) -> Snapshot {
         let s = self.inner.lock().unwrap();
         Snapshot {
@@ -115,6 +149,7 @@ impl Document {
             notice: s.notice.clone(),
         }
     }
+
     fn changed(&self, s: &Inner, content: bool) {
         if content {
             self.link.apply(&s.patch);
@@ -125,6 +160,7 @@ impl Document {
             f(&text);
         }
     }
+
     fn history(s: &mut Inner) {
         if s.gesture == 0 || !s.gesture_saved {
             s.undo.push(s.patch.clone());
@@ -135,7 +171,8 @@ impl Document {
         }
         s.redo.clear();
     }
-    fn notice(s: &mut Inner, text: String, error: bool) {
+
+    fn notice(s: &mut Inner, text: Message, error: bool) {
         s.serial += 1;
         s.notice = Some(Notice {
             text,
@@ -143,6 +180,7 @@ impl Document {
             serial: s.serial,
         });
     }
+
     pub fn edit<R>(&self, f: impl FnOnce(&mut Patch) -> R) -> R {
         let mut s = self.inner.lock().unwrap();
         let mut patch = (*s.patch).clone();
@@ -159,6 +197,7 @@ impl Document {
         }
         result
     }
+
     pub fn begin_gesture(&self) {
         let mut s = self.inner.lock().unwrap();
         if s.gesture == 0 {
@@ -171,6 +210,7 @@ impl Document {
         }
         s.gesture += 1;
     }
+
     pub fn end_gesture(&self) {
         let mut s = self.inner.lock().unwrap();
         s.gesture = s.gesture.saturating_sub(1);
@@ -186,6 +226,7 @@ impl Document {
             s.gesture_saved = false;
         }
     }
+
     pub fn cancel_gesture(&self) {
         let mut s = self.inner.lock().unwrap();
         if let Some(before) = s.gesture_before.take() {
@@ -201,6 +242,7 @@ impl Document {
             }
         }
     }
+
     pub fn undo(&self) -> bool {
         let mut s = self.inner.lock().unwrap();
         if let Some(p) = s.undo.pop() {
@@ -214,6 +256,7 @@ impl Document {
             false
         }
     }
+
     pub fn redo(&self) -> bool {
         let mut s = self.inner.lock().unwrap();
         if let Some(p) = s.redo.pop() {
@@ -227,10 +270,11 @@ impl Document {
             false
         }
     }
-    pub fn open(&self, path: &Path) -> Result<(), String> {
+
+    pub fn open(&self, path: &Path) -> Result<(), Message> {
         let mut s = self.inner.lock().unwrap();
-        let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-        let patch = Arc::new(Patch::parse(&text).map_err(|e| e.to_string())?);
+        let text = fs::read_to_string(path).map_err(Message::from)?;
+        let patch = Arc::new(Patch::parse(&text).map_err(Message::from)?);
         s.patch = patch.clone();
         s.clean = patch;
         s.file = Some(path.into());
@@ -247,23 +291,31 @@ impl Document {
         self.changed(&s, true);
         Ok(())
     }
-    pub fn save(&self) -> Result<(), String> {
+
+    pub fn save(&self) -> Result<(), Message> {
         let mut s = self.inner.lock().unwrap();
-        let path = s.file.clone().ok_or("no file; use save_as first")?;
+        let path = s.file.clone().ok_or_else(|| {
+            Message::new(
+                "no file; use save_as first",
+                "ファイルが未指定です（SAVE AS で指定できます）",
+            )
+        })?;
         self.write(&mut s, &path)
     }
-    pub fn save_as(&self, path: &Path) -> Result<(), String> {
+
+    pub fn save_as(&self, path: &Path) -> Result<(), Message> {
         let mut s = self.inner.lock().unwrap();
         self.write(&mut s, path)
     }
-    fn write(&self, s: &mut Inner, path: &Path) -> Result<(), String> {
+
+    fn write(&self, s: &mut Inner, path: &Path) -> Result<(), Message> {
         use std::io::Write;
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let text = s.patch.to_text();
         let temp = path.with_file_name(format!(
             ".{}.{}.{}.tmp",
             path.file_name()
-                .ok_or("file name required")?
+                .ok_or_else(|| Message::new("file name required", "ファイル名を指定してください"))?
                 .to_string_lossy(),
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -279,7 +331,7 @@ impl Document {
         })();
         if let Err(e) = result {
             let _ = fs::remove_file(temp);
-            return Err(e.to_string());
+            return Err(e.into());
         }
         s.file = Some(path.into());
         s.clean = s.patch.clone();
@@ -291,11 +343,15 @@ impl Document {
         self.changed(s, false);
         Ok(())
     }
-    pub fn reload(&self) -> Result<(), String> {
+
+    pub fn reload(&self) -> Result<(), Message> {
         let mut s = self.inner.lock().unwrap();
-        let path = s.file.clone().ok_or("no file to reload")?;
-        let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let patch = Arc::new(Patch::parse(&text).map_err(|e| e.to_string())?);
+        let path = s
+            .file
+            .clone()
+            .ok_or_else(|| Message::new("no file to reload", "読み込むファイルが未指定です"))?;
+        let text = fs::read_to_string(&path).map_err(Message::from)?;
+        let patch = Arc::new(Patch::parse(&text).map_err(Message::from)?);
         if patch != s.patch {
             Self::history(&mut s);
             s.patch = patch;
@@ -309,6 +365,7 @@ impl Document {
         self.changed(&s, true);
         Ok(())
     }
+
     pub fn poll_file(&self) {
         let mut s = self.inner.lock().unwrap();
         let Some(path) = s.file.clone() else {
@@ -323,7 +380,11 @@ impl Document {
             Err(e) => {
                 let token = format!("read error: {e}");
                 if s.pending.as_ref() == Some(&token) {
-                    Self::notice(&mut s, token.clone(), true);
+                    Self::notice(
+                        &mut s,
+                        Message::from(e).prefix("read error: ", "パッチを読み込めません: "),
+                        true,
+                    );
                     s.pending = None;
                     s.stamp = current;
                     self.changed(&s, false);
@@ -341,7 +402,8 @@ impl Document {
         match Patch::parse(&text) {
             Err(e) => {
                 if s.pending.as_ref() == Some(&text) {
-                    Self::notice(&mut s, e.to_string(), true);
+                    let notice = Notice::error(e.into());
+                    Self::notice(&mut s, notice.text, true);
                     s.disk_changed = true;
                     s.disk_text = Some(text);
                     s.pending = None;
@@ -366,7 +428,10 @@ impl Document {
                     s.disk_changed = true;
                     Self::notice(
                         &mut s,
-                        "File changed on disk; reload to use it or save to keep your edits.".into(),
+                        Message::new(
+                            "File changed on disk; reload to use it or save to keep your edits.",
+                            "ファイルが外部で変更されました。RELOAD で読み込むか、SAVE で今の編集を保存できます。",
+                        ),
                         false,
                     );
                     self.changed(&s, false);
@@ -375,20 +440,29 @@ impl Document {
                     s.patch = Arc::new(patch);
                     s.clean = s.patch.clone();
                     s.disk_changed = false;
-                    Self::notice(&mut s, "Reloaded changes from disk.".into(), false);
+                    Self::notice(
+                        &mut s,
+                        Message::new(
+                            "Reloaded changes from disk.",
+                            "ファイルの変更を読み込みました。",
+                        ),
+                        false,
+                    );
                     self.changed(&s, true);
                 }
             }
         }
     }
+
     pub fn to_state(&self) -> String {
         state(&self.inner.lock().unwrap())
     }
-    pub fn from_state(&self, text: &str) -> Result<(), String> {
+
+    pub fn from_state(&self, text: &str) -> Result<(), Message> {
         let state = crate::patch::StateText::parse(text)?;
-        let patch = Arc::new(Patch::parse(&state.patch).map_err(|e| e.to_string())?);
+        let patch = Arc::new(Patch::parse(&state.patch).map_err(Message::from)?);
         let clean = if state.dirty {
-            Arc::new(Patch::parse(&state.baseline).map_err(|e| e.to_string())?)
+            Arc::new(Patch::parse(&state.baseline).map_err(Message::from)?)
         } else {
             patch.clone()
         };
@@ -416,18 +490,24 @@ impl Document {
         if disk_changed {
             Self::notice(
                 &mut s,
-                "Restored patch differs from the file on disk.".into(),
+                Message::new(
+                    "Restored patch differs from the file on disk.",
+                    "復元したパッチはファイルの内容と異なります。",
+                ),
                 false,
             );
         }
         self.changed(&s, true);
         Ok(())
     }
-    pub fn report(&self, text: String, error: bool) {
+
+    pub fn report(&self, text: Message, error: bool) {
         let mut s = self.inner.lock().unwrap();
-        Self::notice(&mut s, text, error);
+        let notice = Notice::error(text);
+        Self::notice(&mut s, notice.text, error);
         self.revision.fetch_add(1, Ordering::Release);
     }
+
     pub fn on_change(&self, f: impl Fn(&str) + Send + 'static) {
         self.inner.lock().unwrap().listeners.push(Box::new(f));
     }

@@ -1,6 +1,40 @@
 use super::*;
 
+pub(super) fn centered_text(rect: Rect, text: &Layout) -> Point {
+    rect.center() - Point::new(text.width() * 0.5, text.height() * 0.5)
+}
+
+pub(super) fn meter_release(previous: f32, reading: f32, seconds: f32) -> f32 {
+    reading.max(previous * 10.0f32.powf(-40.0 * seconds / 20.0))
+}
+
+pub(super) fn level_label(level: f64) -> String {
+    let rounded = format!("{level:.0}");
+    format!("{} dB", if rounded == "-0" { "0" } else { &rounded })
+}
+
 impl Editor {
+    pub(super) fn module_badge(&mut self, patch: &Patch, module: &Module) -> Option<String> {
+        if patch
+            .modules
+            .iter()
+            .filter(|m| m.spec.kind == module.spec.kind)
+            .count()
+            < 2
+        {
+            return None;
+        }
+        let title = self
+            .fonts
+            .layout(module.spec.title, &TextStyle::new(self.bold.clone(), 12.0));
+        Some(self.ellipsis(
+            &module.id,
+            (layout::WIDTH - 30.0 - title.width()).max(0.0),
+            10.0,
+            false,
+        ))
+    }
+
     fn text(&mut self, s: &mut Scene, text: &str, at: Point, size: f32, bold: bool, color: u32) {
         let style = TextStyle::new(
             if bold {
@@ -12,6 +46,7 @@ impl Editor {
         );
         s.text(&self.fonts.layout(text, &style), at, Color::hex(color));
     }
+
     fn right_text(
         &mut self,
         s: &mut Scene,
@@ -36,6 +71,7 @@ impl Editor {
             Color::hex(color),
         );
     }
+
     fn ellipsis(&mut self, text: &str, width: f32, size: f32, bold: bool) -> String {
         let style = TextStyle::new(
             if bold {
@@ -57,9 +93,11 @@ impl Editor {
         }
         String::new()
     }
+
     fn hit(&mut self, rect: Rect, action: Action) {
         self.hits.push(Hit { rect, action });
     }
+
     fn button(&mut self, s: &mut Scene, rect: Rect, title: &str, action: Action, enabled: bool) {
         if enabled && rect.contains(self.pointer) {
             s.fill_rect(rect, Color::hex(0x24262a));
@@ -76,6 +114,7 @@ impl Editor {
             self.hit(rect, action);
         }
     }
+
     pub(super) fn paint_top(&mut self, s: &mut Scene, ui: &Ui, snap: &Snapshot) {
         let w = ui.width() as f32;
         s.fill_rect(Rect::new(0.0, 0.0, w, 56.0), Color::hex(0x141719));
@@ -104,7 +143,7 @@ impl Editor {
             snap.notice
                 .as_ref()
                 .filter(|_| !snap.disk_changed || disk)
-                .map(|n| (n.text.clone(), n.error))
+                .cloned()
         });
         let notice_x = 18.0 + title_width + 18.0;
         let stacked = notice.is_some() && x - notice_x < 100.0;
@@ -116,13 +155,15 @@ impl Editor {
             true,
             TITLE,
         );
-        if let Some((text, error)) = notice {
+        if let Some(notice) = notice {
+            let text = notice.localized(ui.language());
+            let error = notice.error;
             let (nx, ny, space) = if stacked {
                 (18.0, 34.0, x - 32.0)
             } else {
                 (notice_x, 22.0, x - notice_x - 16.0)
             };
-            let t = self.ellipsis(&text, space.max(0.0), 10.0, false);
+            let t = self.ellipsis(text, space.max(0.0), 10.0, false);
             self.text(
                 s,
                 &t,
@@ -160,8 +201,8 @@ impl Editor {
         self.hit(track, Action::Host("level", track));
         self.right_text(
             s,
-            &format!("{:.0}", ui.value("level")),
-            Point::new(x + 103.0, 22.0),
+            &level_label(ui.value("level")),
+            Point::new(x + 126.0, 22.0),
             10.0,
             false,
             LABEL,
@@ -187,6 +228,7 @@ impl Editor {
         let readings = self.shared.as_ref().map_or([0.0; 2], |v| v.meters.take());
         for (i, &reading) in readings.iter().enumerate() {
             self.peaks[i] = reading.max(self.peaks[i] * (-dt * 0.8).exp());
+            self.bars[i] = meter_release(self.bars[i], reading, dt);
             let y = 17.0 + i as f32 * 16.0;
             self.text(
                 s,
@@ -200,7 +242,7 @@ impl Editor {
             s.fill_rect(r, Color::hex(BG));
             let norm = |v: f32| ((20.0 * v.max(0.000001).log10() + 60.0) / 60.0).clamp(0.0, 1.0);
             s.fill_rect(
-                Rect::new(r.x, r.y, r.w * norm(reading), r.h),
+                Rect::new(r.x, r.y, r.w * norm(self.bars[i]), r.h),
                 Color::hex(0x49a471),
             );
             let peak = norm(self.peaks[i]);
@@ -308,6 +350,16 @@ impl Editor {
                 true,
                 TITLE,
             );
+            if let Some(id) = self.module_badge(p, m) {
+                self.right_text(
+                    s,
+                    &id,
+                    Point::new(rect.right() - 10.0, rect.y + layout::title_y() - 9.0),
+                    10.0,
+                    false,
+                    LABEL,
+                );
+            }
             for (i, param) in m.spec.params.iter().enumerate() {
                 let y = rect.y + layout::param_y(i) - 9.0;
                 self.text(
@@ -419,14 +471,11 @@ impl Editor {
         }
         let badge = Rect::new(c.right() - 56.0, c.bottom() - 39.0, 38.0, 24.0);
         s.fill_rect(badge, Color::hex(0x1b1e21));
-        self.text(
-            s,
+        let text = self.fonts.layout(
             &format!("{:.0}%", self.zoom * 100.0),
-            Point::new(badge.x + 4.0, badge.y + 6.0),
-            10.0,
-            false,
-            LABEL,
+            &TextStyle::new(self.regular.clone(), 10.0),
         );
+        s.text(&text, centered_text(badge, &text), Color::hex(LABEL));
         self.hit(badge, Action::Zoom);
         s.pop_clip();
     }
@@ -701,8 +750,16 @@ impl Editor {
             self.text(s, "PATCH", Point::new(left, y), 12.0, true, TITLE);
             y += 31.0;
             for label in [
-                format!("{} modules", snap.patch.modules.len()),
-                format!("{} cables", snap.patch.cables.len()),
+                format!(
+                    "{} {}",
+                    snap.patch.modules.len(),
+                    Self::message(ui, "modules", "モジュール")
+                ),
+                format!(
+                    "{} {}",
+                    snap.patch.cables.len(),
+                    Self::message(ui, "cables", "ケーブル")
+                ),
             ] {
                 self.text(s, &label, Point::new(left, y), 10.0, false, VALUE);
                 y += 23.0;
@@ -711,14 +768,18 @@ impl Editor {
                 .file
                 .as_ref()
                 .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "Unsaved patch".into());
+                .unwrap_or_else(|| Self::message(ui, "Unsaved patch", "未保存のパッチ").into());
             let path = self.ellipsis(&path, right - left, 10.0, false);
             self.text(s, &path, Point::new(left, y + 5.0), 10.0, false, LABEL);
             y += 40.0;
             let load = self.shared.as_ref().map_or(0.0, |s| s.meters.load());
             self.text(
                 s,
-                &format!("DSP load  {:.1}%", load * 100.0),
+                &format!(
+                    "{}  {:.1}%",
+                    Self::message(ui, "DSP load", "DSP 負荷"),
+                    load * 100.0
+                ),
                 Point::new(left, y),
                 10.0,
                 false,
@@ -760,15 +821,7 @@ impl Editor {
                 y += 40.0;
             }
             y += 15.0;
-            for label in [
-                "Drag background: pan",
-                "Shift + drag: select",
-                "Cmd/Ctrl + wheel: zoom",
-                "F: fit   Cmd/Ctrl+0: 100%",
-                "Delete: remove",
-                "Cmd/Ctrl+D: duplicate",
-                "Cmd/Ctrl+Z: undo",
-            ] {
+            for label in self.controls(ui) {
                 self.text(s, label, Point::new(left, y), 10.0, false, LABEL);
                 y += 19.0;
             }
@@ -872,6 +925,7 @@ impl Editor {
 fn line(s: &mut Scene, a: Point, b: Point, color: u32) {
     s.stroke_line(a, b, &Stroke::width(1.0), Color::hex(color));
 }
+
 fn slider(s: &mut Scene, r: Rect, t: f32, color: u32) {
     s.fill_rect(r, Color::hex(BG));
     s.fill_rect(
@@ -879,11 +933,13 @@ fn slider(s: &mut Scene, r: Rect, t: f32, color: u32) {
         Color::hex(color),
     );
 }
+
 fn cable_path(s: &mut Scene, c: [Point; 4], stroke: &Stroke, color: u32) {
     let mut path = Path::new();
     path.move_to(c[0]).cubic_to(c[1], c[2], c[3]);
     s.stroke_path(&path, stroke, Color::hex(color));
 }
+
 pub(super) fn endpoints(p: &Patch, c: &Cable) -> Option<(Point, Point)> {
     Some((
         Editor::socket_at(
@@ -902,9 +958,11 @@ pub(super) fn endpoints(p: &Patch, c: &Cable) -> Option<(Point, Point)> {
         )?,
     ))
 }
+
 pub(super) fn between(a: Point, b: Point) -> Rect {
     Rect::from_ltrb(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
 }
+
 fn scroll_bar(s: &mut Scene, r: Rect, offset: f32, total: f32) {
     if total > r.h {
         s.fill_rect(

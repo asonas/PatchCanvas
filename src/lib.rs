@@ -4,6 +4,7 @@ pub mod dsp;
 pub mod editor;
 pub mod engine;
 pub mod layout;
+pub mod message;
 pub mod patch;
 mod watch;
 pub use ferritron_graph;
@@ -17,6 +18,7 @@ use std::sync::{
 };
 
 pub struct Shared {
+    pub standalone: std::sync::atomic::AtomicBool,
     pub document: Document,
     pub link: Arc<engine::Link>,
     pub meters: Meters,
@@ -28,16 +30,24 @@ pub struct Shared {
 
 impl Shared {
     /// Synchronizes host state off the audio thread, except during offline rendering.
-    pub fn sync_restore(&self, instance: &ferritron::InstanceHandle) -> Result<(), String> {
-        let _guard = self.restore.lock().map_err(|e| e.to_string())?;
+    pub fn sync_restore(
+        &self,
+        instance: &ferritron::InstanceHandle,
+    ) -> Result<(), message::Message> {
+        let _guard = self
+            .restore
+            .lock()
+            .map_err(|e| message::Message::new(e.to_string(), "復元処理をロックできません"))?;
         let current = instance.restore_revision();
         let restoring = current != self.restored.load(Ordering::Acquire);
         if restoring {
             if let Some(text) = instance.store().get_str("patch")
                 && let Err(e) = self.document.from_state(&text)
             {
-                self.document
-                    .report(format!("Could not restore patch: {e}"), true);
+                self.document.report(
+                    e.prefix("Could not restore patch: ", "パッチを復元できません: "),
+                    true,
+                );
             }
             self.restored.store(current, Ordering::Release);
         }
@@ -46,8 +56,10 @@ impl Shared {
             && (restoring || !self.argument_opened.load(Ordering::Acquire))
         {
             if let Err(e) = self.document.open(path) {
-                self.document
-                    .report(format!("Could not open patch: {e}"), true);
+                self.document.report(
+                    e.prefix("Could not open patch: ", "パッチを読み込めません: "),
+                    true,
+                );
                 self.argument_opened.store(true, Ordering::Release);
                 *argument = None;
                 return Ok(());
@@ -129,6 +141,9 @@ impl Process for PatchCanvas {
         });
         instance.store().set("patch", document.to_state());
         let shared = Arc::new(Shared {
+            standalone: std::sync::atomic::AtomicBool::new(is_standalone(
+                std::env::current_exe().ok().as_deref(),
+            )),
             document,
             link,
             meters: Meters::default(),
@@ -282,6 +297,11 @@ impl Process for PatchCanvas {
     fn tail(&self) -> Tail {
         Tail::Infinite
     }
+}
+
+fn is_standalone(exe: Option<&std::path::Path>) -> bool {
+    exe.and_then(std::path::Path::file_stem)
+        .is_some_and(|stem| stem == "Patch Canvas")
 }
 
 #[cfg(test)]

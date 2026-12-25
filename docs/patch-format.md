@@ -30,10 +30,3 @@ MIDI pitch_cv は A3（MIDI 57、220 Hz）を 0 とします。
 | delay | time, feedback, mix | in | out |
 | reverb | size, damping, mix | in | left, right |
 | output | level | left, right |  |
-
-編集は `Document::edit` を通し、連続操作は `begin_gesture` と `end_gesture` で囲みます。
-`set_value` の項目番号と `Port::port` は catalogue の並びに対応する 0 始まりの番号です。
-`on_change` は文書のロック中に同期実行されるので、コールバックから文書を再度呼ばないでください。
-DAW 保存用の TOML は `.patch` 本文、ファイルの場所、dirty、比較用の baseline を含みます。
-画面は `instance.shared::<Shared>()` で共有状態を取得できます。
-仮画面は復元番号の同期、ファイル確認、`Link::collect` も呼んでいます。

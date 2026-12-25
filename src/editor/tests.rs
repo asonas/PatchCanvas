@@ -8,10 +8,13 @@ struct Rig {
     e: Editor,
     s: Arc<Shared>,
 }
+
 impl Rig {
     fn new() -> Self {
         let h = Harness::<PatchCanvas>::new(48000.0, 128);
         let s = h.instance().shared::<Shared>().unwrap();
+        s.standalone
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         let mut ui = Ui::for_tests::<PatchCanvas>(1280.0, 780.0);
         ui.attach_instance_for_tests(h.instance().clone());
         let e = Editor::new(&ui);
@@ -19,11 +22,13 @@ impl Rig {
         rig.draw();
         rig
     }
+
     fn draw(&mut self) -> Scene {
         let mut scene = Scene::new();
         self.e.draw(&mut scene, &self.ui);
         scene
     }
+
     fn set(&mut self, p: Patch) {
         let text = p.to_text();
         self.s
@@ -43,6 +48,7 @@ impl Rig {
         self.e.cable = None;
         self.draw();
     }
+
     fn pointer(&mut self, p: Point, phase: u8, m: Modifiers) {
         let (x, y) = (p.x as f64, p.y as f64);
         let event = match phase {
@@ -69,16 +75,19 @@ impl Rig {
         self.e.input(&event, &self.ui);
         self.draw();
     }
+
     fn click(&mut self, p: Point, m: Modifiers) {
         self.pointer(p, 0, m);
         self.pointer(p, 2, m);
     }
+
     fn drag(&mut self, a: Point, b: Point, m: Modifiers) {
         self.pointer(a, 0, m);
         self.pointer(a.lerp(b, 0.5), 1, m);
         self.pointer(b, 1, m);
         self.pointer(b, 2, m);
     }
+
     fn key(&mut self, key: Key, m: Modifiers) {
         self.e.input(
             &Input::Key {
@@ -91,11 +100,13 @@ impl Rig {
         );
         self.draw();
     }
+
     fn pos(&self, id: &str) -> Point {
         let snap = self.s.document.snapshot();
         let m = snap.patch.module(id).unwrap();
         self.e.screen(Point::new(m.at[0] + 15.0, m.at[1] + 12.0))
     }
+
     fn port(&self, id: &str, output: bool, i: usize) -> Point {
         self.e.screen(
             Editor::socket_at(
@@ -108,6 +119,7 @@ impl Rig {
             .unwrap(),
         )
     }
+
     fn action(&self, predicate: impl Fn(&Action) -> bool) -> Point {
         self.e
             .hits
@@ -117,6 +129,7 @@ impl Rig {
             .rect
             .center()
     }
+
     fn text(&mut self, text: &str) {
         for c in text.chars() {
             self.e.input(&Input::Char(c), &self.ui);
@@ -124,12 +137,14 @@ impl Rig {
         self.draw();
     }
 }
+
 fn port(id: &str, port: usize) -> Port {
     Port {
         module: id.into(),
         port,
     }
 }
+
 fn simple() -> Patch {
     let mut p = Patch {
         name: "test".into(),
@@ -141,12 +156,14 @@ fn simple() -> Patch {
     p.add("scale", [300.0, 210.0]);
     p
 }
+
 fn ctrl() -> Modifiers {
     Modifiers {
         ctrl: true,
         ..Default::default()
     }
 }
+
 fn shift() -> Modifiers {
     Modifiers {
         shift: true,
@@ -323,7 +340,7 @@ fn values_drag_parse_reject_and_double_click_does_not_move() {
     r.text("9999999");
     r.key(Key::Enter, Modifiers::default());
     assert_eq!(r.s.document.snapshot().patch, before);
-    assert!(r.e.notice.as_ref().unwrap().1);
+    assert!(r.e.notice.as_ref().unwrap().error);
     r.pointer(point, 3, Modifiers::default());
     r.text("440");
     r.key(Key::Escape, Modifiers::default());
@@ -372,6 +389,19 @@ fn inspector_edit_rename_choices_slider_and_host_controls() {
             .values[1],
         1200.0
     );
+    let value = r.action(|a| matches!(a, Action::Value(_, 1)));
+    r.click(value, Modifiers::default());
+    r.text("9999999");
+    r.key(Key::Enter, Modifiers::default());
+    let notice = r.e.notice.as_ref().unwrap();
+    assert_eq!(
+        notice.localized("en"),
+        "Cutoff: 9999999 is out of range (20..20000 Hz)"
+    );
+    assert_eq!(
+        notice.localized("ja"),
+        "Cutoff: 9999999 は範囲外です（20〜20000 Hz）"
+    );
     let id = r.action(|a| matches!(a, Action::Rename(_)));
     r.click(id, Modifiers::default());
     r.text("tone");
@@ -402,6 +432,8 @@ fn inspector_edit_rename_choices_slider_and_host_controls() {
 #[test]
 fn keyboard_capture_and_missing_instance() {
     let mut r = Rig::new();
+    r.s.standalone
+        .store(false, std::sync::atomic::Ordering::Relaxed);
     for key in [
         Key::Space,
         Key::Character('B'),
@@ -414,9 +446,7 @@ fn keyboard_capture_and_missing_instance() {
     }
     for key in [
         Key::Character('Z'),
-        Key::Character('O'),
         Key::Character('D'),
-        Key::Character('S'),
         Key::Character('A'),
         Key::Character('0'),
     ] {
@@ -426,6 +456,7 @@ fn keyboard_capture_and_missing_instance() {
     let value = r.action(|a| matches!(a, Action::Value(_, 1)));
     r.click(value, Modifiers::default());
     assert!(r.e.wants_key(Key::Space, Modifiers::default()));
+    assert!(!r.e.wants_key(Key::Character('Q'), ctrl()));
     r.key(Key::Escape, Modifiers::default());
     assert!(!r.e.wants_key(Key::Space, Modifiers::default()));
     let ui = Ui::for_tests::<PatchCanvas>(1280.0, 780.0);
@@ -525,7 +556,10 @@ fn dirty_new_requires_second_consecutive_press_and_preserves_file_on_cancel() {
     let new = r.action(|a| matches!(a, Action::New));
     r.click(new, Modifiers::default());
     assert_eq!(r.s.document.snapshot().patch.name, "changed");
-    assert_eq!(r.e.notice.as_ref().unwrap().0, "もう一度押すと変更を捨てる");
+    assert_eq!(
+        r.e.notice.as_ref().unwrap().text.ja,
+        "もう一度押すと変更を捨てる"
+    );
     r.click(new, Modifiers::default());
     assert!(r.s.document.snapshot().patch.modules.is_empty());
     assert!(r.s.document.snapshot().file.is_none());
@@ -643,7 +677,7 @@ fn file_dialog_child() {
         }
         "invalid" => {
             assert_eq!(r.s.document.snapshot().patch.name, "local edit");
-            assert!(r.e.notice.as_ref().unwrap().1);
+            assert!(r.e.notice.as_ref().unwrap().error);
         }
         "changed" => assert_eq!(r.s.document.snapshot().patch.name, "edit during dialog"),
         _ => unreachable!(),
@@ -779,13 +813,299 @@ fn cancelled_and_returned_gestures_preserve_history() {
 }
 
 #[test]
+fn editor_observes_revision_without_restoring_or_polling_files() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    };
+    let mut r = Rig::new();
+    let link = Arc::new(crate::engine::Link::new());
+    let s = Arc::new(Shared {
+        document: crate::document::Document::new(link.clone()),
+        link,
+        meters: crate::Meters::default(),
+        standalone: AtomicBool::new(false),
+        restore: Mutex::new(()),
+        restored: Arc::new(AtomicU64::new(u64::MAX)),
+        argument: Mutex::new(None),
+        argument_opened: AtomicBool::new(false),
+    });
+    r.ui.instance().unwrap().attach(s.clone());
+    let path =
+        std::env::temp_dir().join(format!("patch-editor-observe-{}.patch", std::process::id()));
+    s.document.save_as(&path).unwrap();
+    let before = s.document.snapshot();
+    let mut patch = simple();
+    patch.name = "external file".into();
+    std::fs::write(&path, patch.to_text()).unwrap();
+    std::thread::sleep(Duration::from_millis(110));
+    r.e.refresh(&r.ui);
+    r.e.next_frame();
+    assert_eq!(s.document.revision(), before.revision);
+    assert_eq!(s.restored.load(Ordering::Acquire), u64::MAX);
+    s.document.poll_file();
+    r.e.refresh(&r.ui);
+    assert_eq!(r.e.snapshot.as_ref().unwrap().patch.name, "external file");
+    assert_eq!(r.e.revision.get(), s.document.revision());
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn wheel_uses_platform_points_in_canvas_and_both_panels() {
+    let mut r = Rig::new();
+    let expected = if cfg!(target_os = "macos") {
+        10.0
+    } else {
+        40.0
+    };
+    let pan = r.e.pan;
+    let mut wheel = |at: Point| {
+        r.e.input(
+            &Input::Wheel {
+                x: at.x as f64,
+                y: at.y as f64,
+                delta: -1.0,
+                delta_x: 2.0,
+                modifiers: Modifiers::default(),
+            },
+            &r.ui,
+        );
+    };
+    wheel(Editor::canvas(&r.ui).center());
+    assert_eq!(r.e.pan, pan + Point::new(2.0 * expected, -expected));
+    r.e.left_height = 2000.0;
+    r.e.right_height = 2000.0;
+    for x in [50.0, 1200.0] {
+        r.e.input(
+            &Input::Wheel {
+                x,
+                y: 200.0,
+                delta: -1.0,
+                delta_x: 0.0,
+                modifiers: Modifiers::default(),
+            },
+            &r.ui,
+        );
+    }
+    assert_eq!(r.e.left_scroll, expected);
+    assert_eq!(r.e.right_scroll, expected);
+}
+
+#[test]
+fn meter_attacks_immediately_and_releases_40_db_per_second() {
+    use super::paint::meter_release;
+    assert_eq!(meter_release(0.0, 0.8, 0.01), 0.8);
+    assert!((meter_release(1.0, 0.0, 1.0) - 0.01).abs() < 1e-6);
+    let mut value = 1.0;
+    for _ in 0..30 {
+        value = meter_release(value, 0.0, 1.0 / 30.0);
+    }
+    assert!((value - 0.01).abs() < 1e-6);
+    assert_eq!(meter_release(1.0, 0.5, 1.0), 0.5);
+    let mut r = Rig::new();
+    r.e.bars = [1.0; 2];
+    r.e.meter_time = Instant::now() - Duration::from_millis(500);
+    r.draw();
+    for bar in r.e.bars {
+        assert!((0.05..0.11).contains(&bar));
+    }
+}
+
+#[test]
+fn level_has_units_and_zoom_text_is_centered() {
+    assert_eq!(super::paint::level_label(-6.0), "-6 dB");
+    assert_eq!(super::paint::level_label(-0.1), "0 dB");
+    assert_eq!(super::paint::level_label(-0.5), "0 dB");
+    assert_eq!(super::paint::level_label(2.5), "2 dB");
+    let mut r = Rig::new();
+    for label in ["25%", "77%", "100%", "300%"] {
+        let layout =
+            r.e.fonts
+                .layout(label, &TextStyle::new(r.e.regular.clone(), 10.0));
+        let rect = Rect::new(600.0, 700.0, 38.0, 24.0);
+        let at = super::paint::centered_text(rect, &layout);
+        assert!((at.x + layout.width() * 0.5 - rect.center().x).abs() < 0.001);
+        assert!((at.y + layout.height() * 0.5 - rect.center().y).abs() < 0.001);
+    }
+}
+
+#[test]
+fn hover_cursors_distinguish_values_ports_nodes_background_and_buttons() {
+    let mut r = Rig::new();
+    r.set(simple());
+    for (at, expected) in [
+        (r.pos("osc"), Cursor::Arrow),
+        (r.port("osc", true, 0), Cursor::Crosshair),
+        (Point::new(800.0, 700.0), Cursor::Grab),
+        (r.action(|a| matches!(a, Action::New)), Cursor::Hand),
+        (
+            r.action(|a| matches!(a, Action::Host("level", _))),
+            Cursor::ResizeVertical,
+        ),
+    ] {
+        r.pointer(at, 1, Modifiers::default());
+        assert_eq!(r.ui.cursor(), expected);
+    }
+    let module = r.s.document.snapshot().patch.module("osc").unwrap().clone();
+    let at = r.e.screen(Point::new(
+        module.at[0] + 160.0,
+        module.at[1] + layout::param_y(1),
+    ));
+    r.pointer(at, 1, Modifiers::default());
+    assert_eq!(r.ui.cursor(), Cursor::ResizeVertical);
+    r.click(r.pos("filter"), Modifiers::default());
+    for at in [
+        r.action(|a| matches!(a, Action::Slider(..))),
+        r.action(|a| matches!(a, Action::Value(..))),
+    ] {
+        r.pointer(at, 1, Modifiers::default());
+        assert_eq!(r.ui.cursor(), Cursor::ResizeVertical);
+    }
+}
+
+#[test]
+fn duplicate_kind_badges_only_appear_for_shared_kinds_and_fit() {
+    let mut r = Rig::new();
+    let mut p = simple();
+    assert!(r.e.module_badge(&p, p.module("osc").unwrap()).is_none());
+    let id = p.add("oscillator", [240.0, 160.0]);
+    p.rename(&id, "oscillator_with_a_very_long_identifier")
+        .unwrap();
+    assert_eq!(
+        r.e.module_badge(&p, p.module("osc").unwrap()).as_deref(),
+        Some("osc")
+    );
+    let module = p.module("oscillator_with_a_very_long_identifier").unwrap();
+    let badge = r.e.module_badge(&p, module).unwrap();
+    assert!(badge.ends_with('…'));
+    let title =
+        r.e.fonts
+            .layout(module.spec.title, &TextStyle::new(r.e.bold.clone(), 12.0));
+    let label =
+        r.e.fonts
+            .layout(&badge, &TextStyle::new(r.e.regular.clone(), 10.0));
+    assert!(title.width() + label.width() + 30.0 <= layout::WIDTH);
+    assert!(r.e.module_badge(&p, p.module("filter").unwrap()).is_none());
+}
+
+#[test]
+fn standalone_detection_and_host_safe_shortcuts() {
+    use std::{path::Path, sync::atomic::Ordering};
+    assert!(crate::is_standalone(Some(Path::new(
+        "/Applications/Patch Canvas.app/Contents/MacOS/Patch Canvas"
+    ))));
+    assert!(crate::is_standalone(Some(Path::new(
+        "C:/Apps/Patch Canvas.exe"
+    ))));
+    for path in [
+        None,
+        Some(Path::new("/Applications/DAW")),
+        Some(Path::new("Patch Canvas Helper")),
+    ] {
+        assert!(!crate::is_standalone(path));
+    }
+    let mut r = Rig::new();
+    for standalone in [false, true] {
+        r.s.standalone.store(standalone, Ordering::Relaxed);
+        for key in [Key::Character('S'), Key::Character('O')] {
+            assert_eq!(r.e.wants_key(key, ctrl()), standalone);
+            if !standalone {
+                assert!(!r.e.input(
+                    &Input::Key {
+                        key,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: ctrl()
+                    },
+                    &r.ui
+                ));
+                assert!(r.e.request.is_none());
+            }
+        }
+        assert_eq!(r.e.wants_key(Key::Space, Modifiers::default()), standalone);
+        let run = r.ui.value("run");
+        r.key(Key::Space, Modifiers::default());
+        assert_eq!(r.ui.value("run"), if standalone { 1.0 - run } else { run });
+        let help = r.e.controls(&r.ui).join("\n");
+        assert_eq!(help.contains("Space"), standalone);
+        assert_eq!(help.contains("Cmd/Ctrl+S"), standalone);
+        assert_eq!(help.contains("Cmd/Ctrl+O"), standalone);
+    }
+}
+
+#[test]
+fn bilingual_notices_and_patch_errors_keep_line_and_reason() {
+    let mut r = Rig::new();
+    r.s.document.edit(|p| p.name = "changed".into());
+    r.draw();
+    r.click(r.action(|a| matches!(a, Action::New)), Modifiers::default());
+    let notice = r.e.notice.as_ref().unwrap();
+    assert_eq!(notice.localized("en"), "Press again to discard changes.");
+    assert_eq!(notice.localized("ja-JP"), "もう一度押すと変更を捨てる");
+    for (body, line, ja) in [
+        ("name = [", 1, "TOML"),
+        ("name='x'\n[modules.osc]\ntype='missing'", 3, "不明な種類"),
+        (
+            "name='x'\n[modules.osc]\ntype='oscillator'\nfrequency=-1",
+            4,
+            "範囲外",
+        ),
+        (
+            "name='x'\n[modules.osc]\ntype='oscillator'\nwrong=1",
+            4,
+            "不明な項目",
+        ),
+        (
+            "name='x'\ncables=['missing.out -> missing.in']",
+            2,
+            "不明なモジュール",
+        ),
+        ("name='x'\n[modules.osc]\nfrequency=1", 2, "不明な種類"),
+    ] {
+        let error = Patch::parse(body).unwrap_err();
+        let notice = Notice::error(error.into());
+        assert!(
+            notice.text.en.starts_with(&format!("line {line}:")),
+            "{}",
+            notice.text
+        );
+        assert!(
+            notice.text.ja.starts_with(&format!("{line} 行目:")),
+            "{}",
+            notice.text.ja
+        );
+        assert!(notice.text.ja.contains(ja), "{}", notice.text.ja);
+    }
+    let path = std::env::temp_dir().join(format!("patch-bilingual-{}.patch", std::process::id()));
+    r.s.document.save_as(&path).unwrap();
+    r.s.document.edit(|p| p.name = "local".into());
+    std::fs::write(&path, "name='external'").unwrap();
+    r.s.document.poll_file();
+    let n = r.s.document.snapshot().notice.unwrap();
+    assert!(n.text.en.contains("File changed"));
+    assert!(n.text.ja.contains("外部で変更"));
+    std::fs::write(&path, "name=[").unwrap();
+    r.s.document.poll_file();
+    r.s.document.poll_file();
+    let n = r.s.document.snapshot().notice.unwrap();
+    assert!(n.text.en.starts_with("line 1:"));
+    assert!(n.text.ja.starts_with("1 行目:"));
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn png_scenarios() {
     let Some(dir) = std::env::var_os("PATCH_CANVAS_SHOTS") else {
         return;
     };
     let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
     let mut r = Rig::new();
+    let dir = if r.ui.language().starts_with("ja") {
+        dir.join("ja")
+    } else {
+        dir
+    };
+    std::fs::create_dir_all(&dir).unwrap();
     fn shot(r: &mut Rig, dir: &std::path::Path, name: &str) {
         r.s.meters.push(0.11, 0.08);
         r.s.meters.set_load(0.07);
@@ -827,7 +1147,14 @@ fn png_scenarios() {
     r.text("1.2k");
     shot(&mut r, &dir, "07-typing");
     r.key(Key::Escape, Modifiers::default());
-    r.e.notice = Some(("Cutoff: invalid or out of range value 9999999".into(), true));
+    r.e.notice = Some(Notice::error(
+        crate::message::parse_value(
+            &crate::catalogue::spec("filter").unwrap().params[1],
+            "9999999",
+            "Cutoff",
+        )
+        .unwrap_err(),
+    ));
     shot(&mut r, &dir, "08-error");
     r.e.notice = None;
     let mut p = simple();
@@ -850,4 +1177,8 @@ fn png_scenarios() {
         "11-english-help"
     };
     shot(&mut r, &dir, name);
+    let mut p = simple();
+    p.add("oscillator", [0.0, 160.0]);
+    r.set(p);
+    shot(&mut r, &dir, "12-duplicate-kind");
 }
