@@ -13,6 +13,7 @@ use std::{
 pub struct Snapshot {
     pub patch: Arc<Patch>,
     pub revision: u64,
+    pub reloaded: u64,
     pub dirty: bool,
     pub file: Option<PathBuf>,
     pub can_undo: bool,
@@ -24,27 +25,25 @@ pub struct Snapshot {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
     pub text: Message,
-    pub error: bool,
+    pub icon: Option<&'static str>,
     pub serial: u64,
 }
 
 impl Notice {
-    pub fn new(en: impl Into<String>, ja: impl Into<String>, error: bool) -> Self {
-        Self {
-            text: Message::new(en, ja),
-            error,
-            serial: 0,
-        }
-    }
-
     pub fn localized(&self, language: &str) -> &str {
         self.text.get(language)
+    }
+
+    pub fn warning(text: Message) -> Self {
+        let mut n = Self::error(text);
+        n.icon = Some("warn");
+        n
     }
 
     pub fn error(text: Message) -> Self {
         Self {
             text,
-            error: true,
+            icon: Some("torn"),
             serial: 0,
         }
     }
@@ -72,6 +71,7 @@ struct Inner {
     disk_changed: bool,
     notice: Option<Notice>,
     serial: u64,
+    reloaded: u64,
     stamp: Option<Stamp>,
     disk_text: Option<String>,
     pending: Option<String>,
@@ -122,6 +122,7 @@ impl Document {
                 disk_changed: false,
                 notice: None,
                 serial: 0,
+                reloaded: 0,
                 stamp: None,
                 disk_text: None,
                 pending: None,
@@ -139,6 +140,7 @@ impl Document {
     pub fn snapshot(&self) -> Snapshot {
         let s = self.inner.lock().unwrap();
         Snapshot {
+            reloaded: s.reloaded,
             patch: s.patch.clone(),
             revision: self.revision(),
             dirty: dirty(&s),
@@ -176,7 +178,7 @@ impl Document {
         s.serial += 1;
         s.notice = Some(Notice {
             text,
-            error,
+            icon: error.then_some("torn"),
             serial: s.serial,
         });
     }
@@ -295,10 +297,7 @@ impl Document {
     pub fn save(&self) -> Result<(), Message> {
         let mut s = self.inner.lock().unwrap();
         let path = s.file.clone().ok_or_else(|| {
-            Message::new(
-                "no file; use save_as first",
-                "ファイルが未指定です（SAVE AS で指定できます）",
-            )
+            Message::new("no file to save to", "保存先のファイルが決まっていません")
         })?;
         self.write(&mut s, &path)
     }
@@ -362,6 +361,7 @@ impl Document {
         s.pending = None;
         s.disk_changed = false;
         s.notice = None;
+        s.reloaded += 1;
         self.changed(&s, true);
         Ok(())
     }
@@ -429,8 +429,8 @@ impl Document {
                     Self::notice(
                         &mut s,
                         Message::new(
-                            "File changed on disk; reload to use it or save to keep your edits.",
-                            "ファイルが外部で変更されました。RELOAD で読み込むか、SAVE で今の編集を保存できます。",
+                            "File changed on disk; reload it or keep your edits.",
+                            "ファイルが外部で変更されました。読み直すか、このまま編集を続けられます。",
                         ),
                         false,
                     );
@@ -440,14 +440,8 @@ impl Document {
                     s.patch = Arc::new(patch);
                     s.clean = s.patch.clone();
                     s.disk_changed = false;
-                    Self::notice(
-                        &mut s,
-                        Message::new(
-                            "Reloaded changes from disk.",
-                            "ファイルの変更を読み込みました。",
-                        ),
-                        false,
-                    );
+                    s.reloaded += 1;
+                    s.notice = None;
                     self.changed(&s, true);
                 }
             }

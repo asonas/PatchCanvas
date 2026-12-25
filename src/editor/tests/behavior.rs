@@ -174,7 +174,7 @@ fn values_drag_parse_reject_and_double_click_does_not_move() {
     r.text("9999999");
     r.key(Key::Enter, Modifiers::default());
     assert_eq!(r.s.document.snapshot().patch, before);
-    assert!(r.e.notice.as_ref().unwrap().error);
+    assert!(r.e.notice.as_ref().unwrap().icon.is_some());
     r.pointer(point, 3, Modifiers::default());
     r.text("440");
     r.key(Key::Escape, Modifiers::default());

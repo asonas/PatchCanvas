@@ -657,7 +657,7 @@ fn bad_restore_does_not_block_future_edits() {
     assert!(h.load_state(&state));
     shared.sync_restore(h.instance()).unwrap();
     assert_eq!(before, shared.document.snapshot().patch);
-    assert!(shared.document.snapshot().notice.unwrap().error);
+    assert!(shared.document.snapshot().notice.unwrap().icon.is_some());
     shared.document.edit(|p| p.name = "after failure".into());
     assert!(
         h.instance()
@@ -693,7 +693,7 @@ fn missing_argument_is_reported_once() {
         .store(false, std::sync::atomic::Ordering::Release);
     s.sync_restore(h.instance()).unwrap();
     let notice = s.document.snapshot().notice.unwrap();
-    assert!(notice.error);
+    assert!(notice.icon.is_some());
     s.sync_restore(h.instance()).unwrap();
     assert_eq!(notice, s.document.snapshot().notice.unwrap());
 }

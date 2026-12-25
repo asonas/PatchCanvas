@@ -59,6 +59,7 @@ pub struct Header<'a> {
     pub peaks: Option<[f64; 2]>,
     pub dirty: bool,
     pub disk: bool,
+    pub fresh: bool,
     pub run: bool,
     pub discard: Option<HeaderKey>,
     pub undo: bool,
@@ -76,6 +77,7 @@ impl Default for Header<'_> {
             peaks: None,
             dirty: false,
             disk: false,
+            fresh: false,
             run: true,
             discard: None,
             undo: true,
@@ -214,7 +216,17 @@ impl Painter<'_> {
             + 6
             + if tight { 0 } else { 24 }
             + 44;
-        let room = w - block - x - 6 - if head.disk { 62 } else { 0 };
+        let room = w
+            - block
+            - x
+            - 6
+            - if head.disk {
+                62
+            } else if head.fresh {
+                16
+            } else {
+                0
+            };
         let end = self.screen.text(
             &art::fitted(&format!("{}.patch", head.name), room),
             x,
@@ -253,6 +265,9 @@ impl Painter<'_> {
                 ICON,
                 &mut areas,
             );
+        }
+        if head.fresh && !head.disk {
+            self.screen.icon("reload", end + 5, 5, ICON, QUIET);
         }
         x = w - block;
         key(

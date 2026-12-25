@@ -41,6 +41,14 @@ pub struct Place {
     oy: f64,
 }
 impl Place {
+    pub fn actions(&self) -> [Area; 2] {
+        let Area { x: a, y: b, w, .. } = self.selection();
+        [
+            area(a + w - 39, b - 19, 19, 18),
+            area(a + w - 19, b - 19, 19, 18),
+        ]
+    }
+
     pub fn icons(&self) -> bool {
         self.zoom >= 0.65
     }

@@ -141,7 +141,11 @@ impl Editor {
             if let Some(m) = patch.module(id) {
                 let b = self.place(m);
                 if self.last_selected.as_ref() == Some(id) {
-                    let [copy, bin] = p.chosen(b);
+                    let buttons = fit_actions(b.actions(), rect(b.selection()), Self::canvas(ui));
+                    p.chosen(b, buttons);
+                    let Some([copy, bin]) = buttons else {
+                        continue;
+                    };
                     self.hits.push(Hit {
                         rect: rect(copy),
                         action: Action::Duplicate,
@@ -151,7 +155,7 @@ impl Editor {
                         action: Action::Delete,
                     });
                 } else {
-                    p.ants(b.selection());
+                    p.chosen(b, None);
                 }
             }
         }
@@ -159,13 +163,30 @@ impl Editor {
             && let Some((a, b)) = self.endpoints(patch, c)
         {
             let r = route((a.x as i32, a.y as i32), (b.x as i32, b.y as i32), p.zoom);
-            let (x, y) = r.dots[r.dots.len() / 2];
-            let a = area(x - 9, y - 22, 19, 18);
-            p.button("plug", a, Press::Rest, ICON);
-            self.hits.push(Hit {
-                rect: rect(a),
-                action: Action::Disconnect(c.clone()),
-            });
+            let visible: Vec<_> = r
+                .dots
+                .iter()
+                .copied()
+                .filter(|&(x, y)| Self::canvas(ui).contains(Point::new(x as f32, y as f32)))
+                .collect();
+            if !visible.is_empty() {
+                let (x, y) = if visible.len() == r.dots.len() {
+                    r.dots[r.dots.len() / 2]
+                } else {
+                    visible[visible.len() / 2]
+                };
+                let a = fit_actions(
+                    [area(x - 9, y - 22, 19, 18)],
+                    Self::canvas(ui),
+                    Self::canvas(ui),
+                )
+                .unwrap()[0];
+                p.button("plug", a, Press::Rest, ICON);
+                self.hits.push(Hit {
+                    rect: rect(a),
+                    action: Action::Disconnect(c.clone()),
+                });
+            }
         }
         match &self.drag {
             Some(Drag::Cable { fixed, .. }) => {
@@ -239,6 +260,7 @@ impl Editor {
             level: self.bars.map(meter_unit),
             peaks: self.run.then(|| self.peaks.map(meter_unit)),
             dirty: snap.dirty,
+            fresh: self.fresh.is_some(),
             disk: snap.disk_changed
                 && snap
                     .notice
@@ -331,14 +353,16 @@ impl Editor {
                 });
             }
         }
-        let notice = self.notice.as_ref().or(snap.notice.as_ref()).filter(|n| {
-            (self.notice.is_some() || n.error || !snap.disk_changed)
-                && self.dismissed.as_ref() != Some(n)
-        });
-        if let Some(n) = notice {
+        let notice = self
+            .notice
+            .as_ref()
+            .or(snap.notice.as_ref())
+            .filter(|n| self.dismissed.as_ref() != Some(n))
+            .and_then(|n| n.icon.map(|icon| (n, icon)));
+        if let Some((n, icon)) = notice {
             let lines = super::status::wrap(n.localized(ui.language()), p.screen.w - LEFT - 64);
             let a = p.slip(
-                "torn",
+                icon,
                 &lines.iter().map(String::as_str).collect::<Vec<_>>(),
                 Ramp::Gate.shade(2),
             );
@@ -409,4 +433,25 @@ impl Editor {
             }
         }
     }
+}
+
+fn fit_actions<const N: usize>(
+    mut buttons: [Area; N],
+    visible: Rect,
+    canvas: Rect,
+) -> Option<[Area; N]> {
+    if visible.intersect(&canvas).is_empty() {
+        return None;
+    }
+    let left = buttons.iter().map(|a| a.x).min()?;
+    let right = buttons.iter().map(|a| a.x + a.w).max()?;
+    let top = buttons.iter().map(|a| a.y).min()?;
+    let bottom = buttons.iter().map(|a| a.y + a.h).max()?;
+    let dx = (canvas.x as i32 + 2 - left).max(0) + (canvas.right() as i32 - 2 - right).min(0);
+    let dy = (canvas.y as i32 + 2 - top).max(0) + (canvas.bottom() as i32 - 2 - bottom).min(0);
+    for a in &mut buttons {
+        a.x += dx;
+        a.y += dy;
+    }
+    Some(buttons)
 }

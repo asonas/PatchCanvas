@@ -9,10 +9,10 @@ use crate::catalogue::{self, CATALOGUE, Signal};
 use std::f64::consts::TAU;
 use std::io::Write;
 
-const NAMES: [&str; 21] = [
+const NAMES: [&str; 22] = [
     "run", "busy", "near", "far", "choice", "typing", "rename", "mistake", "disk", "discard",
-    "help", "keys", "japanese", "small", "all", "wire", "place", "lasso", "empty", "sheet",
-    "badge",
+    "reloaded", "help", "keys", "japanese", "small", "all", "wire", "place", "lasso", "empty",
+    "sheet", "badge",
 ];
 type Wire = (&'static str, usize, &'static str, usize);
 struct Patch {
@@ -303,7 +303,7 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
     }
     if matches!(name, "run" | "typing") {
         let (s, b) = get("filter");
-        p.chosen(b);
+        p.chosen(b, Some(b.actions()));
         let a = b.cell(s, 1);
         p.bubble(
             if name == "run" { "800 Hz" } else { "1200" },
@@ -404,6 +404,7 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
         level: [echo(t).powf(0.4) * 0.9, echo(t - 0.01).powf(0.4) * 0.86],
         dirty: matches!(name, "run" | "disk" | "discard"),
         disk: name == "disk",
+        fresh: name == "reloaded",
         run: name != "help",
         discard: (name == "discard").then_some(HeaderKey::New),
         hot: if name == "empty" {

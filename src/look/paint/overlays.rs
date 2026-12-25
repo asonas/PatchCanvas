@@ -44,16 +44,12 @@ impl Painter<'_> {
             }
         }
     }
-    pub fn chosen(&mut self, bx: Place) -> [Area; 2] {
-        let Area { x: a, y: b, w, h } = bx.selection();
-        self.ants(area(a, b, w, h));
-        let buttons = [
-            area(a + w - 39, b - 19, 19, 18),
-            area(a + w - 19, b - 19, 19, 18),
-        ];
-        self.button("copy", buttons[0], Press::Rest, ICON);
-        self.button("bin", buttons[1], Press::Rest, ICON);
-        buttons
+    pub fn chosen(&mut self, bx: Place, buttons: Option<[Area; 2]>) {
+        self.ants(bx.selection());
+        if let Some([copy, bin]) = buttons {
+            self.button("copy", copy, Press::Rest, ICON);
+            self.button("bin", bin, Press::Rest, ICON);
+        }
     }
     pub fn bubble(
         &mut self,

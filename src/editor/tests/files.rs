@@ -1,6 +1,82 @@
 use super::*;
 
 #[test]
+fn reload_flash_expires_once_and_is_not_replayed_on_open() {
+    let mut r = Rig::new();
+    r.ui.edit("run", 0.0);
+    r.draw();
+    let path = std::env::temp_dir().join(format!("reload-flash-{}.patch", std::process::id()));
+    r.s.document.save_as(&path).unwrap();
+    r.draw();
+    let mut patch = (*r.s.document.snapshot().patch).clone();
+    patch.name = "external".into();
+    std::fs::write(&path, patch.to_text()).unwrap();
+    r.e.frame_time = Some(Duration::from_secs(1));
+    r.s.document.poll_file();
+    r.draw();
+    assert!(r.s.document.snapshot().notice.is_none());
+    assert_eq!(r.e.fresh, Some(Duration::from_secs(3)));
+    assert_eq!(r.e.next_frame(), Some(Duration::from_secs(2)));
+    let reopened = Editor::new(&r.ui);
+    assert!(reopened.fresh.is_none());
+    r.e.frame_time = Some(Duration::from_secs(3));
+    r.draw();
+    assert!(r.e.fresh.is_none());
+    assert_eq!(r.e.next_frame(), None);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn editing_and_file_errors_use_distinct_slip_icons() {
+    let mut r = Rig::new();
+    r.set(simple());
+    r.pointer(r.cell("filter", 1), 3, Modifiers::default());
+    r.text("99999999");
+    r.key(Key::Enter, Modifiers::default());
+    assert_eq!(r.e.notice.as_ref().unwrap().icon, Some("warn"));
+    let invalid = Patch::parse("name = [").unwrap_err();
+    assert_eq!(Notice::error(invalid.into()).icon, Some("torn"));
+}
+
+#[test]
+fn edge_selection_actions_are_inside_the_canvas_and_clickable() {
+    let mut r = Rig::new();
+    r.set(simple());
+    r.e.zoom = 1.0;
+    r.e.pan = Point::new(LEFT as f32 - 20.0, TOP as f32 - 20.0);
+    r.e.selected = vec!["osc".into()];
+    r.e.last_selected = Some("osc".into());
+    r.draw();
+    let c = Editor::canvas(&r.ui);
+    for a in &r.e.hits {
+        if matches!(a.action, Action::Duplicate | Action::Delete) {
+            assert!(a.rect.x >= c.x + 2.0 && a.rect.y >= c.y + 2.0);
+            assert!(a.rect.right() <= c.right() - 2.0 && a.rect.bottom() <= c.bottom() - 2.0);
+        }
+    }
+    let duplicate = r.action(|a| matches!(a, Action::Duplicate));
+    r.click(duplicate, Modifiers::default());
+    assert_eq!(r.s.document.snapshot().patch.modules.len(), 4);
+    r.s.document
+        .edit(|p| p.connect(port("osc", 0), port("filter", 0)).unwrap());
+    r.e.cable = r.s.document.snapshot().patch.cables.first().cloned();
+    r.e.selected.clear();
+    r.e.pan = Point::new(LEFT as f32 + 20.0, TOP as f32 - 45.0);
+    r.draw();
+    let plug = r.action(|a| matches!(a, Action::Disconnect(_)));
+    assert!(plug.y >= c.y + 2.0);
+    r.click(plug, Modifiers::default());
+    assert!(r.s.document.snapshot().patch.cables.is_empty());
+    r.e.pan = Point::new(-2000.0, -2000.0);
+    r.draw();
+    assert!(
+        !r.e.hits
+            .iter()
+            .any(|h| matches!(h.action, Action::Duplicate | Action::Delete))
+    );
+}
+
+#[test]
 fn dirty_new_requires_second_consecutive_press_and_preserves_file_on_cancel() {
     let mut r = Rig::new();
     r.s.document.edit(|p| p.name = "changed".into());
@@ -135,7 +211,7 @@ fn file_dialog_child() {
         }
         "invalid" => {
             assert_eq!(r.s.document.snapshot().patch.name, "local edit");
-            assert!(r.e.notice.as_ref().unwrap().error);
+            assert_eq!(r.e.notice.as_ref().unwrap().icon, Some("torn"));
         }
         "changed" => assert_eq!(r.s.document.snapshot().patch.name, "edit during dialog"),
         _ => unreachable!(),

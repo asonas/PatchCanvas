@@ -473,7 +473,7 @@ impl Editor {
                             (target.port, fixed.port)
                         };
                         if let Err(e) = p.connect(from, to) {
-                            self.notice = Some(Notice::error(e.0));
+                            self.notice = Some(Notice::warning(e.0));
                         }
                     }
                 });

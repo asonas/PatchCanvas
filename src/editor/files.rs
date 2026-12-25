@@ -33,11 +33,10 @@ impl Editor {
             && let Some(s) = &self.shared
         {
             if !save && s.document.revision() != revision {
-                self.notice = Some(Notice::new(
+                self.notice = Some(Notice::warning(crate::message::Message::new(
                     "Patch changed while choosing a file; open it again.",
                     "ファイルを選んでいる間にパッチが変わりました。もう一度開いてください。",
-                    false,
-                ));
+                )));
                 return;
             }
             let result = if save {
@@ -197,7 +196,7 @@ impl Editor {
                 true
             }
             Err(e) => {
-                self.notice = Some(Notice::error(e));
+                self.notice = Some(Notice::warning(e));
                 false
             }
         }

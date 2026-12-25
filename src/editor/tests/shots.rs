@@ -27,9 +27,17 @@ fn png_scenarios() {
         let mut r = Rig::new();
         r.e.night = night;
         shot(&mut r, &dir, "initial");
+        r.e.fresh = Some(r.e.started.elapsed() + Duration::from_secs(2));
+        shot(&mut r, &dir, "reloaded");
+        r.e.fresh = None;
         r.e.selected = vec!["filter".into()];
         r.e.last_selected = Some("filter".into());
         shot(&mut r, &dir, "selected");
+        let pan = r.e.pan;
+        r.e.pan.y = TOP as f32 - 50.0;
+        r.e.pan.x = LEFT as f32 - 100.0;
+        shot(&mut r, &dir, "edge");
+        r.e.pan = pan;
         r.e.pointer = r.cell("filter", 1);
         shot(&mut r, &dir, "hover");
         r.pointer(r.cell("filter", 1), 3, Modifiers::default());

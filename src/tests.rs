@@ -307,9 +307,14 @@ fn external_changes_and_atomic_save() {
     d.reload().unwrap();
     fs::write(&file.0, "name = [").unwrap();
     d.poll_file();
-    assert!(!d.snapshot().notice.as_ref().is_some_and(|n| n.error));
+    assert!(
+        !d.snapshot()
+            .notice
+            .as_ref()
+            .is_some_and(|n| n.icon.is_some())
+    );
     d.poll_file();
-    assert!(d.snapshot().notice.as_ref().unwrap().error);
+    assert!(d.snapshot().notice.as_ref().unwrap().icon.is_some());
     assert_eq!(*d.snapshot().patch, p);
     let state = d.to_state();
     let other = doc();

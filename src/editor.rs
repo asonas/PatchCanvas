@@ -154,9 +154,14 @@ pub struct Editor {
     started: Instant,
     host_values: [f64; 10],
     frame_time: Option<Duration>,
+    fresh: Option<Duration>,
 }
 
 impl Editor {
+    fn now(&self) -> Duration {
+        self.frame_time.unwrap_or_else(|| self.started.elapsed())
+    }
+
     fn standalone(&self) -> bool {
         self.shared
             .as_ref()
@@ -226,6 +231,14 @@ impl Editor {
         {
             self.changed = true;
             let snap = s.document.snapshot();
+            if self
+                .snapshot
+                .as_ref()
+                .is_some_and(|old| old.reloaded != snap.reloaded)
+            {
+                self.fresh = Some(self.now() + Duration::from_secs(2));
+                self.notice = None;
+            }
             self.feedback = snap.patch.feedback_cables();
             self.selected.retain(|id| snap.patch.module(id).is_some());
             if self
@@ -350,6 +363,7 @@ impl Editor {
             started: Instant::now(),
             host_values: [f64::NAN; 10],
             frame_time: None,
+            fresh: None,
         };
         editor.refresh(ui);
         editor
@@ -375,22 +389,21 @@ impl DotEditor for Editor {
                     (size[1] - self.last_size[1]) / 2.0,
                 );
         }
+        if self.fresh.is_some_and(|until| self.now() >= until) {
+            self.fresh = None;
+            self.changed = true;
+        }
         self.receive_file(ui);
         let revision = self.revision.get();
         self.refresh(ui);
         let values = std::array::from_fn(|i| ui.value(HOST_KEYS[i]));
+        let now = self.now();
         let played = self
             .shared
             .as_ref()
             .zip(self.snapshot.as_ref())
-            .is_some_and(|(s, p)| {
-                self.live.update(
-                    &s.link,
-                    &p.patch,
-                    self.frame_time.unwrap_or_else(|| self.started.elapsed()),
-                )
-            });
-        let meters = self.update_meters(self.frame_time.unwrap_or_else(|| self.started.elapsed()));
+            .is_some_and(|(s, p)| self.live.update(&s.link, &p.patch, now));
+        let meters = self.update_meters(self.now());
         if !self.changed
             && !resized
             && revision == self.revision.get()
@@ -431,7 +444,7 @@ impl DotEditor for Editor {
         } else if self.run {
             Some(Duration::from_secs_f64(1.0 / 30.0))
         } else {
-            None
+            self.fresh.map(|until| until.saturating_sub(self.now()))
         }
     }
 }
