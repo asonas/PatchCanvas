@@ -7,33 +7,15 @@ use super::{
 use crate::catalogue::{self, Signal};
 pub fn badge() -> Screen {
     let mut screen = Screen::new(64, 64);
-    let (x0, y0, n, r) = (6, 6, 52, 12.0_f64);
-    let cy = y0 + n - 15;
+    let (x0, y0, n) = (6, 6, 52);
     for y in 0..n {
         for x in 0..n {
-            let dx = (r - x as f64 - 0.5)
-                .max(x as f64 + 0.5 - (n as f64 - r))
-                .max(0.0);
-            let dy = (r - y as f64 - 0.5)
-                .max(y as f64 + 0.5 - (n as f64 - r))
-                .max(0.0);
-            let d = dx.hypot(dy);
-            if d > r {
-                continue;
-            }
-            let edge = d > r - 1.3 || x == 0 || x == n - 1 || y == 0 || y == n - 1;
-            let back = y0 + y < cy - 9;
-            let mut c = if edge {
-                INK
-            } else if back {
-                66
-            } else {
-                FLOOR
-            };
-            if !edge && back && (x + y) % 2 == 0 && y as f64 > n as f64 * 0.36 {
+            let back = y < 27;
+            let mut c = if back { 66 } else { FLOOR };
+            if back && (x + y) % 2 == 0 && y > 18 {
                 c = 67;
             }
-            if !edge && !back && (x + y) % 2 == 0 && y as f64 > n as f64 * 0.82 {
+            if !back && (x + y) % 2 == 0 && y > 42 {
                 c = DOT;
             }
             screen.dot(x0 + x, y0 + y, c);
@@ -44,7 +26,7 @@ pub fn badge() -> Screen {
         &[2.0, 110.0, 0.55],
         &State::default(),
     )
-    .draw(&mut screen, 23.0, 39.0, 11.6, -0.42, 0.46);
+    .draw(&mut screen, 23.5, 39.0, 10.8, -0.42, 0.46);
     solid(
         catalogue::spec("output").unwrap(),
         &[0.0],
@@ -53,15 +35,15 @@ pub fn badge() -> Screen {
             ..Default::default()
         },
     )
-    .draw(&mut screen, 43.0, 39.0, 13.0, -0.5, 0.46);
+    .draw(&mut screen, 42.0, 38.5, 12.2, -0.5, 0.46);
     let mut route = Route::default();
     let mut d = 0.0;
     let mut last: Option<(f64, f64)> = None;
     for i in 0..=200 {
         let u = i as f64 / 200.0;
         let q = (
-            14.0 + 32.0 * u,
-            41.0 + 3.0 * u + 9.0 * (std::f64::consts::PI * u).sin().powf(0.8),
+            15.0 + 30.0 * u,
+            41.0 + 2.0 * u + 9.0 * (std::f64::consts::PI * u).sin().powf(0.8),
         );
         if let Some(p) = last {
             d += (p.0 - q.0).hypot(p.1 - q.1);
