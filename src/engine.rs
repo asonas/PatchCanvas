@@ -1,13 +1,464 @@
-use crate::patch::Patch;
+use crate::{
+    dsp::{Dsp, Synth},
+    patch::Patch,
+};
+use ferritron_graph::{Graph, Node, NodeId};
+use std::{
+    collections::HashMap,
+    hash::{Hash, Hasher},
+    ptr,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering},
+    },
+};
+/// Feedback latency and maximum graph processing slice, in samples.
+pub const CHUNK: usize = 64;
+fn key(value: &impl Hash) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    value.hash(&mut h);
+    h.finish()
+}
 
-#[derive(Default)]
-pub struct Link;
+/// Parameter targets shared with the editing thread as float bit patterns.
+pub struct Values(pub Vec<AtomicU32>);
+
+impl Values {
+    pub fn get(&self, i: usize) -> f32 {
+        f32::from_bits(self.0[i].load(Ordering::Relaxed))
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+/// Offsets are relative to the block; notes must be ordered by offset.
+pub struct Note {
+    pub offset: u32,
+    pub key: u8,
+    pub velocity: f32,
+    pub on: bool,
+}
+
+pub struct Block<'a> {
+    pub notes: &'a [Note],
+    pub macros: [f32; 8],
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
+struct Control {
+    patch: Option<Patch>,
+    rate: f64,
+    values: HashMap<u64, Arc<Values>>,
+}
+
+/// Owns graph publication and reclamation outside the audio thread.
+pub struct Link {
+    pending: AtomicPtr<Render>,
+    retired: AtomicPtr<Render>,
+    control: Mutex<Control>,
+    builds: AtomicUsize,
+    consumer: AtomicBool,
+}
+
+impl Default for Link {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl Link {
     pub fn new() -> Self {
-        Self
+        Self {
+            pending: AtomicPtr::new(ptr::null_mut()),
+            retired: AtomicPtr::new(ptr::null_mut()),
+            control: Mutex::new(Control {
+                patch: None,
+                rate: 48000.,
+                values: HashMap::new(),
+            }),
+            builds: AtomicUsize::new(0),
+            consumer: AtomicBool::new(false),
+        }
     }
-    pub fn apply(&self, _patch: &Patch) {}
-    pub fn configure(&self, _sample_rate: f64) {}
-    pub fn collect(&self) {}
+
+    pub fn apply(&self, patch: &Patch) {
+        self.collect();
+        let mut c = self.control.lock().unwrap();
+        for m in &patch.modules {
+            let v = c
+                .values
+                .entry(key(&(m.id.as_str(), m.spec.kind)))
+                .or_insert_with(|| {
+                    Arc::new(Values(
+                        m.values
+                            .iter()
+                            .map(|v| AtomicU32::new(v.to_bits()))
+                            .collect(),
+                    ))
+                });
+            for (a, b) in v.0.iter().zip(&m.values) {
+                a.store(b.to_bits(), Ordering::Relaxed);
+            }
+        }
+        let rebuild = c.patch.as_ref().is_none_or(|p| !p.same_structure(patch));
+        c.patch = Some(patch.clone());
+        if rebuild {
+            self.publish(&c);
+        }
+    }
+
+    fn publish(&self, c: &Control) {
+        if let Some(p) = &c.patch {
+            let next = Box::into_raw(Box::new(Render::new(p, c.rate, &c.values)));
+            let old = self.pending.swap(next, Ordering::AcqRel);
+            dispose(old);
+            self.builds.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn configure(&self, rate: f64) {
+        assert!(rate.is_finite() && rate >= 100.);
+        let mut c = self.control.lock().unwrap();
+        if c.rate != rate {
+            c.rate = rate;
+            self.publish(&c);
+        }
+    }
+
+    /// Reclaims graphs returned by the audio thread.
+    pub fn collect(&self) {
+        dispose(self.retired.swap(ptr::null_mut(), Ordering::AcqRel));
+    }
+
+    pub fn build_count(&self) -> usize {
+        self.builds.load(Ordering::Relaxed)
+    }
+}
+
+fn dispose(p: *mut Render) {
+    if !p.is_null() {
+        // SAFETY: atomic exchange transfers sole ownership to this caller.
+        unsafe {
+            drop(Box::from_raw(p));
+        }
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        dispose(*self.pending.get_mut());
+        dispose(*self.retired.get_mut());
+    }
+}
+
+struct ModuleNode {
+    key: u64,
+    dsp: Box<dyn Dsp>,
+    values: Arc<Values>,
+    ins: usize,
+    outs: usize,
+    right: bool,
+}
+
+impl Node for ModuleNode {
+    fn inputs(&self) -> usize {
+        self.ins
+    }
+
+    fn outputs(&self) -> usize {
+        self.outs
+    }
+
+    fn reset(&mut self) {
+        self.dsp.reset();
+    }
+
+    fn process(&mut self, i: &[&[f32]], o: &mut [&mut [f32]]) {
+        self.dsp.routing(self.right);
+        self.dsp.process(&self.values, i, o);
+    }
+}
+
+struct Render {
+    graph: Graph,
+    nodes: Vec<NodeId>,
+    rate: f64,
+}
+
+impl Render {
+    fn new(p: &Patch, rate: f64, values: &HashMap<u64, Arc<Values>>) -> Self {
+        let mut g = Graph::new(8, 2);
+        let mut nodes = Vec::new();
+        let mut ids = HashMap::new();
+        for m in &p.modules {
+            let key = key(&(m.id.as_str(), m.spec.kind));
+            let right = p
+                .cables
+                .iter()
+                .any(|c| c.to.module == m.id && c.to.port == 1);
+            let id = g.add(ModuleNode {
+                key,
+                dsp: Synth::seeded(
+                    m.spec,
+                    rate,
+                    right,
+                    &m.values,
+                    (key as u32 ^ (key >> 32) as u32).max(1),
+                ),
+                values: values[&key].clone(),
+                right,
+                ins: m.spec.inputs.len() + if m.spec.kind == "macro" { 8 } else { 0 },
+                outs: if m.spec.kind == "output" {
+                    2
+                } else {
+                    m.spec.outputs.len()
+                },
+            });
+            nodes.push(id);
+            ids.insert(m.id.as_str(), id);
+            if m.spec.kind == "output" {
+                g.connect_all(id, Graph::OUTPUT).unwrap();
+            }
+            if m.spec.kind == "macro" {
+                for k in 0..8 {
+                    g.connect(Graph::INPUT, k, id, k).unwrap();
+                }
+            }
+        }
+        for (c, feedback) in p.cables.iter().zip(p.feedback_cables()) {
+            if feedback {
+                // Separate halves prevent writes overtaking reads in either node order.
+                let ring = Arc::new(std::array::from_fn::<_, { CHUNK * 2 }, _>(|_| {
+                    AtomicU32::new(0)
+                }));
+                for write in [false, true] {
+                    let key = key(&(
+                        "feedback",
+                        c.from.module.as_str(),
+                        c.from.port,
+                        c.to.module.as_str(),
+                        c.to.port,
+                        write,
+                    ));
+                    let id = g.add(ModuleNode {
+                        key,
+                        dsp: Box::new(Feedback {
+                            ring: ring.clone(),
+                            pos: 0,
+                            write,
+                        }),
+                        values: Arc::new(Values(vec![])),
+                        right: false,
+                        ins: usize::from(write),
+                        outs: usize::from(!write),
+                    });
+                    nodes.push(id);
+                    if write {
+                        g.connect(ids[c.from.module.as_str()], c.from.port, id, 0)
+                            .unwrap();
+                    } else {
+                        g.connect(id, 0, ids[c.to.module.as_str()], c.to.port)
+                            .unwrap();
+                    }
+                }
+            } else {
+                g.connect(
+                    ids[c.from.module.as_str()],
+                    c.from.port,
+                    ids[c.to.module.as_str()],
+                    c.to.port,
+                )
+                .unwrap();
+            }
+        }
+        g.prepare(CHUNK).unwrap();
+        Self {
+            graph: g,
+            nodes,
+            rate,
+        }
+    }
+
+    fn inherit(&mut self, old: &mut Self) {
+        if self.rate != old.rate {
+            return;
+        }
+        for &a in &self.nodes {
+            for &b in &old.nodes {
+                let n = self.graph.node_mut::<ModuleNode>(a).unwrap();
+                let o = old.graph.node_mut::<ModuleNode>(b).unwrap();
+                if n.key == o.key {
+                    std::mem::swap(&mut n.dsp, &mut o.dsp);
+                    break;
+                }
+            }
+        }
+    }
+
+    fn note(&mut self, n: &Note) {
+        for &id in &self.nodes {
+            self.graph.node_mut::<ModuleNode>(id).unwrap().dsp.note(n);
+        }
+    }
+}
+
+struct Feedback {
+    ring: Arc<[AtomicU32; CHUNK * 2]>,
+    pos: usize,
+    write: bool,
+}
+
+impl Dsp for Feedback {
+    fn process(&mut self, _: &Values, i: &[&[f32]], o: &mut [&mut [f32]]) {
+        let n = if self.write { i[0].len() } else { o[0].len() };
+        for k in 0..n {
+            let slot = &self.ring[(self.pos + if self.write { CHUNK } else { 0 }) % (CHUNK * 2)];
+            if self.write {
+                slot.store((2. * (i[0][k] * 0.5).tanh()).to_bits(), Ordering::Relaxed);
+            } else {
+                o[0][k] = f32::from_bits(slot.load(Ordering::Relaxed));
+            }
+            self.pos = (self.pos + 1) % (CHUNK * 2);
+        }
+    }
+
+    fn reset(&mut self) {
+        for v in self.ring.iter() {
+            v.store(0, Ordering::Relaxed);
+        }
+        self.pos = 0;
+    }
+}
+
+/// Exactly one engine may consume a link at a time.
+pub struct Engine {
+    link: Arc<Link>,
+    current: *mut Render,
+    last: [f32; 2],
+    correction: [f32; 2],
+    remaining: usize,
+    nonfinite: bool,
+    switched: bool,
+}
+// SAFETY: only this Engine accesses current; atomics transfer exclusive ownership.
+unsafe impl Send for Engine {}
+impl Engine {
+    pub fn new(link: Arc<Link>) -> Self {
+        assert!(
+            !link.consumer.swap(true, Ordering::AcqRel),
+            "Link already has an Engine"
+        );
+        Self {
+            link,
+            current: ptr::null_mut(),
+            last: [0.; 2],
+            correction: [0.; 2],
+            remaining: 0,
+            nonfinite: false,
+            switched: false,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        if !self.current.is_null() {
+            // SAFETY: current is exclusively owned by this Engine.
+            unsafe {
+                (*self.current).graph.reset();
+            }
+        }
+        self.last = [0.; 2];
+        self.correction = [0.; 2];
+        self.remaining = 0;
+        self.switched = false;
+    }
+
+    /// Reports invalid output before the last block was silenced.
+    pub fn had_nonfinite(&self) -> bool {
+        self.nonfinite
+    }
+
+    pub fn process(&mut self, b: Block<'_>) {
+        self.nonfinite = false;
+
+        if self.link.retired.load(Ordering::Acquire).is_null() {
+            let next = self.link.pending.swap(ptr::null_mut(), Ordering::AcqRel);
+            if !next.is_null() {
+                if !self.current.is_null() {
+                    // SAFETY: both graphs are exclusively owned until retired is published.
+                    unsafe {
+                        (*next).inherit(&mut *self.current);
+                    }
+                }
+                let old = std::mem::replace(&mut self.current, next);
+                self.link.retired.store(old, Ordering::Release);
+                self.switched |= !old.is_null();
+            }
+        }
+        b.left.fill(0.);
+        b.right.fill(0.);
+        if self.current.is_null() {
+            return;
+        }
+        // SAFETY: current remains owned by this Engine for the entire call.
+        let r = unsafe { &mut *self.current };
+        let fade = (r.rate * 0.004).round().max(1.) as usize;
+        if b.left.is_empty() || b.right.is_empty() {
+            for n in b.notes {
+                r.note(n);
+            }
+            return;
+        }
+        let mut at = 0;
+        let mut ni = 0;
+        while at < b.left.len().min(b.right.len()) {
+            while ni < b.notes.len() && b.notes[ni].offset as usize <= at {
+                r.note(&b.notes[ni]);
+                ni += 1;
+            }
+            let end = (at + CHUNK)
+                .min(b.left.len().min(b.right.len()))
+                .min(b.notes.get(ni).map_or(usize::MAX, |n| n.offset as usize));
+            if end <= at {
+                break;
+            }
+            let n = end - at;
+            let input = b.macros.map(|v| [v; CHUNK]);
+            let refs: [&[f32]; 8] = std::array::from_fn(|i| &input[i][..n]);
+            r.graph
+                .process(&refs, &mut [&mut b.left[at..end], &mut b.right[at..end]]);
+            for k in at..end {
+                let mut x = [b.left[k], b.right[k]];
+                if self.switched {
+                    for (j, v) in x.iter().enumerate() {
+                        self.correction[j] = self.last[j] - v;
+                    }
+                    self.remaining = fade;
+                    self.switched = false;
+                }
+                if self.remaining > 0 {
+                    for (j, v) in x.iter_mut().enumerate() {
+                        *v += self.correction[j] * self.remaining as f32 / fade as f32;
+                    }
+                    self.remaining -= 1;
+                }
+                b.left[k] = x[0];
+                b.right[k] = x[1];
+                self.last = x;
+            }
+            at = end;
+        }
+        if b.left.iter().chain(b.right.iter()).any(|v| !v.is_finite()) {
+            b.left.fill(0.);
+            b.right.fill(0.);
+            self.reset();
+            self.nonfinite = true;
+        }
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        dispose(self.current);
+        self.link.consumer.store(false, Ordering::Release);
+    }
 }

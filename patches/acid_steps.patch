@@ -1,0 +1,55 @@
+# Four sequenced steps; the envelope opens a resonant filter.
+name = "acid_steps"
+
+cables = [
+  "clock.gate -> seq.clock",
+  "clock.gate -> env.gate",
+  "seq.pitch_cv -> osc.pitch_cv",
+  "osc.out -> filter.in",
+  "env.out -> sweep.in",
+  "sweep.out -> filter.cutoff_cv",
+  "filter.out -> vca.in",
+  "env.out -> vca.cv",
+  "vca.out -> out.left",
+]
+
+[modules.clock]
+type = "clock"
+rate = 4
+width = 0.3
+
+[modules.seq]
+type = "sequencer"
+steps = 4
+step_2 = 7
+step_3 = 12
+step_4 = 3
+
+[modules.osc]
+type = "oscillator"
+frequency = 110
+amplitude = 0.3
+
+[modules.env]
+type = "adsr_envelope"
+attack = 0.002
+decay = 0.08
+sustain = 0.1
+release = 0.06
+
+[modules.sweep]
+type = "scale"
+amount = 4
+
+[modules.filter]
+type = "filter"
+cutoff = 200
+resonance = 0.7
+
+[modules.vca]
+type = "vca"
+gain = 0
+
+[modules.out]
+type = "output"
+level = -2

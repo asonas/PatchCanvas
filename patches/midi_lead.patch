@@ -1,0 +1,39 @@
+# Played from MIDI: silent until a note arrives.
+name = "midi_lead"
+
+cables = [
+  "midi.pitch_cv -> osc.pitch_cv",
+  "midi.gate -> env.gate",
+  "osc.out -> filter.in",
+  "filter.out -> vca.in",
+  "env.out -> vca.cv",
+  "vca.out -> out.left",
+]
+
+[modules.midi]
+type = "midi_input"
+glide = 0.04
+
+[modules.osc]
+type = "oscillator"
+waveform = "square"
+amplitude = 0.3
+
+[modules.env]
+type = "adsr_envelope"
+attack = 0.01
+decay = 0.1
+sustain = 0.65
+release = 0.12
+
+[modules.filter]
+type = "filter"
+cutoff = 1800
+
+[modules.vca]
+type = "vca"
+gain = 0
+
+[modules.out]
+type = "output"
+level = -3

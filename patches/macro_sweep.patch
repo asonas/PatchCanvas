@@ -1,0 +1,27 @@
+# Macro 1 (a host parameter) opens the filter.
+name = "macro_sweep"
+
+cables = [
+  "osc.out -> filter.in",
+  "macro.out -> filter.cutoff_cv",
+  "filter.out -> out.left",
+]
+
+[modules.osc]
+type = "oscillator"
+frequency = 110
+amplitude = 0.3
+
+[modules.macro]
+type = "macro"
+number = 1
+scale = 5
+
+[modules.filter]
+type = "filter"
+cutoff = 120
+resonance = 0.5
+
+[modules.out]
+type = "output"
+level = -3
