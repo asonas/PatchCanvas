@@ -9,7 +9,7 @@ use std::{
     ptr,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering},
     },
 };
 /// Feedback latency and maximum graph processing slice, in samples.
@@ -22,6 +22,62 @@ fn key(value: &impl Hash) -> u64 {
 
 /// Parameter targets shared with the editing thread as float bit patterns.
 pub struct Values(pub Vec<AtomicU32>);
+
+/// What a module did lately. Written by the audio thread, read by the editor.
+#[derive(Default)]
+pub struct Trace {
+    peak: [AtomicU64; 3],
+    show: AtomicU32,
+    played: AtomicBool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Activity {
+    /// Signed value furthest from zero on each output since the last take.
+    pub peak: [f32; 3],
+    /// Module state, as documented by Dsp::show.
+    pub show: f32,
+}
+
+impl Trace {
+    fn push(&self, outputs: &[&mut [f32]], show: f32) {
+        for (slot, output) in self.peak.iter().zip(outputs) {
+            let mut peak = 0f32;
+            for &value in output.iter() {
+                if value.is_finite() && value.abs() > peak.abs() {
+                    peak = value;
+                }
+            }
+            // Magnitude sorts first; the low bits retain sign and presence.
+            let encoded = ((peak.abs().to_bits() as u64) << 2)
+                | (u64::from(peak.is_sign_negative()) << 1)
+                | 1;
+            slot.fetch_max(encoded, Ordering::Relaxed);
+        }
+        if show.is_finite() {
+            self.show.store(show.to_bits(), Ordering::Relaxed);
+        }
+        self.played.store(true, Ordering::Release);
+    }
+
+    /// None when no processing has been published since the last call.
+    pub fn take(&self) -> Option<Activity> {
+        let played = self.played.swap(false, Ordering::Acquire);
+        // Drain every slot even if publication overlaps this read. A peak is
+        // consumed by exactly one take, never cleared by the audio writer.
+        let bits = self
+            .peak
+            .each_ref()
+            .map(|slot| slot.swap(0, Ordering::Relaxed));
+        (played || bits.iter().any(|bits| *bits != 0)).then(|| Activity {
+            peak: bits.map(|bits| {
+                let value = f32::from_bits((bits >> 2) as u32);
+                if bits & 2 != 0 { -value } else { value }
+            }),
+            show: f32::from_bits(self.show.load(Ordering::Relaxed)),
+        })
+    }
+}
 
 impl Values {
     pub fn get(&self, i: usize) -> f32 {
@@ -49,6 +105,7 @@ struct Control {
     patch: Option<Patch>,
     rate: f64,
     values: HashMap<u64, Arc<Values>>,
+    traces: HashMap<u64, Arc<Trace>>,
 }
 
 /// Owns graph publication and reclamation outside the audio thread.
@@ -75,6 +132,7 @@ impl Link {
                 patch: None,
                 rate: 48000.,
                 values: HashMap::new(),
+                traces: HashMap::new(),
             }),
             builds: AtomicUsize::new(0),
             consumer: AtomicBool::new(false),
@@ -85,6 +143,9 @@ impl Link {
         self.collect();
         let mut c = self.control.lock().unwrap();
         for m in &patch.modules {
+            c.traces
+                .entry(key(&(m.id.as_str(), m.spec.kind)))
+                .or_default();
             let v = c
                 .values
                 .entry(key(&(m.id.as_str(), m.spec.kind)))
@@ -109,7 +170,7 @@ impl Link {
 
     fn publish(&self, c: &Control) {
         if let Some(p) = &c.patch {
-            let next = Box::into_raw(Box::new(Render::new(p, c.rate, &c.values)));
+            let next = Box::into_raw(Box::new(Render::new(p, c.rate, &c.values, &c.traces)));
             let old = self.pending.swap(next, Ordering::AcqRel);
             dispose(old);
             self.builds.fetch_add(1, Ordering::Relaxed);
@@ -133,6 +194,15 @@ impl Link {
     pub fn build_count(&self) -> usize {
         self.builds.load(Ordering::Relaxed)
     }
+
+    pub fn trace(&self, id: &str, kind: &str) -> Option<Arc<Trace>> {
+        self.control
+            .lock()
+            .unwrap()
+            .traces
+            .get(&key(&(id, kind)))
+            .cloned()
+    }
 }
 
 fn dispose(p: *mut Render) {
@@ -155,6 +225,7 @@ struct ModuleNode {
     key: u64,
     dsp: Box<dyn Dsp>,
     values: Arc<Values>,
+    trace: Option<Arc<Trace>>,
     ins: usize,
     outs: usize,
     right: bool,
@@ -176,6 +247,9 @@ impl Node for ModuleNode {
     fn process(&mut self, i: &[&[f32]], o: &mut [&mut [f32]]) {
         self.dsp.routing(self.right);
         self.dsp.process(&self.values, i, o);
+        if let Some(trace) = &self.trace {
+            trace.push(o, self.dsp.show());
+        }
     }
 }
 
@@ -186,7 +260,12 @@ struct Render {
 }
 
 impl Render {
-    fn new(p: &Patch, rate: f64, values: &HashMap<u64, Arc<Values>>) -> Self {
+    fn new(
+        p: &Patch,
+        rate: f64,
+        values: &HashMap<u64, Arc<Values>>,
+        traces: &HashMap<u64, Arc<Trace>>,
+    ) -> Self {
         let mut g = Graph::new(8, 2);
         let mut nodes = Vec::new();
         let mut ids = HashMap::new();
@@ -206,6 +285,7 @@ impl Render {
                     (key as u32 ^ (key >> 32) as u32).max(1),
                 ),
                 values: values[&key].clone(),
+                trace: Some(traces[&key].clone()),
                 right,
                 ins: m.spec.inputs.len() + if m.spec.kind == "macro" { 8 } else { 0 },
                 outs: if m.spec.kind == "output" {
@@ -248,6 +328,7 @@ impl Render {
                             write,
                         }),
                         values: Arc::new(Values(vec![])),
+                        trace: None,
                         right: false,
                         ins: usize::from(write),
                         outs: usize::from(!write),

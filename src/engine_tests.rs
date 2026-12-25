@@ -15,6 +15,189 @@ fn simple() -> Patch {
     )
 }
 
+#[test]
+fn trace_peaks_survive_until_taken_and_rebuilds_keep_identity() {
+    let mut p = simple();
+    let link = Arc::new(Link::new());
+    link.apply(&p);
+    let trace = link.trace("osc", "oscillator").unwrap();
+    let output = link.trace("out", "output").unwrap();
+    assert!(link.trace("osc", "lfo").is_none());
+    assert_eq!(trace.take(), None);
+    let mut engine = Engine::new(link.clone());
+    let (mut left, mut right) = ([0.; 1024], [0.; 1024]);
+    engine.process(Block {
+        notes: &[],
+        macros: [0.; 8],
+        left: &mut left,
+        right: &mut right,
+    });
+    let amplitude = p.modules.iter().find(|m| m.id == "osc").unwrap().values[2];
+    let activity = trace.take().unwrap();
+    assert!((activity.peak[0].abs() - amplitude).abs() < 0.001);
+    assert_eq!(activity.show, 0.);
+    assert_eq!(trace.take(), None);
+    let final_peak = output.take().unwrap();
+    assert_eq!(final_peak.peak[0], final_peak.peak[1]);
+    assert!(
+        (final_peak.peak[0].abs() - left.iter().map(|v| v.abs()).fold(0., f32::max)).abs() < 0.0001
+    );
+    p.add("noise", [0., 0.]);
+    link.apply(&p);
+    assert!(Arc::ptr_eq(
+        &trace,
+        &link.trace("osc", "oscillator").unwrap()
+    ));
+    engine.process(Block {
+        notes: &[],
+        macros: [0.; 8],
+        left: &mut left,
+        right: &mut right,
+    });
+    assert!(trace.take().is_some());
+}
+
+#[test]
+fn trace_short_gate_survives_many_chunks() {
+    let p = patch(
+        "cables=['m.gate -> out.left']\n[modules.m]\ntype='midi_input'\n[modules.out]\ntype='output'",
+    );
+    let link = Arc::new(Link::new());
+    link.apply(&p);
+    let trace = link.trace("m", "midi_input").unwrap();
+    let mut engine = Engine::new(link);
+    let notes = [
+        Note {
+            key: 60,
+            on: true,
+            velocity: 1.,
+            offset: 0,
+        },
+        Note {
+            key: 60,
+            on: false,
+            velocity: 0.,
+            offset: 1,
+        },
+    ];
+    let (mut left, mut right) = ([0.; 4096], [0.; 4096]);
+    engine.process(Block {
+        notes: &notes,
+        macros: [0.; 8],
+        left: &mut left,
+        right: &mut right,
+    });
+    for _ in 0..5 {
+        engine.process(Block {
+            notes: &[],
+            macros: [0.; 8],
+            left: &mut left,
+            right: &mut right,
+        });
+    }
+    let activity = trace.take().unwrap();
+    assert_eq!(activity.peak[1], 1.);
+    assert_eq!(activity.show, 0.);
+    assert_eq!(trace.take(), None);
+}
+
+#[test]
+fn trace_keeps_signed_peak_and_skips_nonfinite_samples() {
+    let p = patch(
+        "cables=['m.out -> out.left']\n[modules.m]\ntype='macro'\n[modules.out]\ntype='output'",
+    );
+    let link = Arc::new(Link::new());
+    link.apply(&p);
+    let trace = link.trace("m", "macro").unwrap();
+    let mut engine = Engine::new(link);
+    let (mut left, mut right) = ([0.; 64], [0.; 64]);
+    for value in [-0.75, 0.25, f32::NAN, f32::INFINITY] {
+        engine.process(Block {
+            notes: &[],
+            macros: [value; 8],
+            left: &mut left,
+            right: &mut right,
+        });
+    }
+    assert_eq!(trace.take().unwrap().peak, [-0.75, 0., 0.]);
+    assert_eq!(trace.take(), None);
+}
+
+#[test]
+fn dsp_show_reports_actual_state() {
+    fn module(kind: &str, params: &[f32]) -> (Box<dyn crate::dsp::Dsp>, Values) {
+        (
+            Synth::create(spec(kind).unwrap(), 48000., false, params),
+            Values(params.iter().map(|v| AtomicU32::new(v.to_bits())).collect()),
+        )
+    }
+    fn tick(d: &mut dyn crate::dsp::Dsp, v: &Values, inputs: &[f32]) {
+        let channels: Vec<_> = inputs.iter().map(std::slice::from_ref).collect();
+        let (mut a, mut b, mut c) = ([0.], [0.], [0.]);
+        d.process(v, &channels, &mut [&mut a, &mut b, &mut c]);
+    }
+    for (kind, params) in [("clock", vec![2., 0.5]), ("lfo", vec![2., 0., 1., 0.])] {
+        let (mut d, v) = module(kind, &params);
+        for _ in 0..12000 {
+            tick(&mut *d, &v, &[]);
+        }
+        assert!((d.show() - 0.5).abs() < 0.00001, "{kind}: {}", d.show());
+        d.reset();
+        assert_eq!(d.show(), 0.);
+    }
+    let (mut d, v) = module("filter", &[0., 1000., 0.5]);
+    tick(&mut *d, &v, &[0., 1.]);
+    assert!((d.show() - 2000.).abs() < 0.5);
+    let (mut d, v) = module("vca", &[0.5]);
+    tick(&mut *d, &v, &[0., 0.75]);
+    assert_eq!(d.show(), 1.25);
+    tick(&mut *d, &v, &[0., -1.]);
+    assert_eq!(d.show(), 0.);
+    let (mut d, v) = module("sequencer", &[8., 0., 0., 0., 0., 0., 0., 0., 0.]);
+    assert_eq!(d.show(), -1.);
+    tick(&mut *d, &v, &[0.]);
+    assert_eq!(d.show(), -1.);
+    for _ in 0..3 {
+        tick(&mut *d, &v, &[1.]);
+        tick(&mut *d, &v, &[0.]);
+    }
+    assert_eq!(d.show(), 2.);
+    d.reset();
+    assert_eq!(d.show(), -1.);
+    let (mut d, v) = module("midi_input", &[0.]);
+    for key in [60, 64, 72] {
+        d.note(&Note {
+            key,
+            on: true,
+            velocity: 1.,
+            ..Note::default()
+        });
+    }
+    tick(&mut *d, &v, &[]);
+    assert_eq!(d.show(), 17.);
+    d.note(&Note {
+        key: 60,
+        on: false,
+        ..Note::default()
+    });
+    tick(&mut *d, &v, &[]);
+    assert_eq!(d.show(), 17.);
+    d.note(&Note {
+        key: 72,
+        on: false,
+        ..Note::default()
+    });
+    tick(&mut *d, &v, &[]);
+    assert_eq!(d.show(), 16.);
+    d.note(&Note {
+        key: 64,
+        on: false,
+        ..Note::default()
+    });
+    tick(&mut *d, &v, &[]);
+    assert_eq!(d.show(), 0.);
+}
+
 fn render(p: &Patch, size: usize, len: usize) -> Vec<f32> {
     let link = Arc::new(Link::new());
     link.apply(p);
@@ -136,6 +319,9 @@ fn stereo_and_multiple_outputs() {
     });
     assert!((l[0] - 0.4).abs() < 1e-6);
     assert!((r[0] - 0.6).abs() < 1e-6);
+    let output = link.trace("out", "output").unwrap().take().unwrap();
+    assert!((output.peak[0] - 0.2).abs() < 1e-6);
+    assert!((output.peak[1] - 0.4).abs() < 1e-6);
     let mut q = p.clone();
     q.cables.remove(1);
     link.apply(&q);

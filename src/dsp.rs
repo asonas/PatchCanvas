@@ -9,6 +9,13 @@ use ferritron::dsp::{
 use std::f32::consts::{PI, TAU};
 /// Prepared audio-thread processing; all storage is allocated by the factory.
 pub trait Dsp: Send {
+    /// Clock/lfo: phase 0..1; sequencer: step 0..7, or -1 before starting.
+    /// Filter: modulated cutoff in Hz; vca: modulated gain.
+    /// Midi_input: held pitch-class bitset (bit 0 is C); all others: zero.
+    fn show(&self) -> f32 {
+        0.0
+    }
+
     fn process(&mut self, v: &Values, i: &[&[f32]], o: &mut [&mut [f32]]);
     fn reset(&mut self);
     fn routing(&mut self, _: bool) {}
@@ -169,6 +176,13 @@ fn blep(t: f32, d: f32) -> f32 {
 }
 
 trait Kernel: Send {
+    /// Clock/lfo: phase 0..1; sequencer: step 0..7, or -1 before starting.
+    /// Filter: modulated cutoff in Hz; vca: modulated gain.
+    /// Midi_input: held pitch-class bitset (bit 0 is C); all others: zero.
+    fn show(&self) -> f32 {
+        0.0
+    }
+
     fn tick(&mut self, p: &[f32], x: &[f32; 8]) -> [f32; 3];
     fn reset(&mut self) {}
     fn note(&mut self, _: &Note) {}
@@ -190,6 +204,10 @@ impl<K: Kernel + 'static, const N: usize> Module<K, N> {
 }
 
 impl<K: Kernel, const N: usize> Dsp for Module<K, N> {
+    fn show(&self) -> f32 {
+        self.kernel.show()
+    }
+
     fn reset(&mut self) {
         self.kernel.reset();
     }
@@ -248,6 +266,9 @@ struct Lfo {
 }
 
 impl Kernel for Lfo {
+    fn show(&self) -> f32 {
+        self.phase as f32
+    }
     fn reset(&mut self) {
         self.phase = 0.;
     }
@@ -320,6 +341,9 @@ struct Clock {
 }
 
 impl Kernel for Clock {
+    fn show(&self) -> f32 {
+        self.phase as f32
+    }
     fn reset(&mut self) {
         self.phase = 0.;
     }
@@ -356,13 +380,19 @@ impl Kernel for Scale {
     }
 }
 
-struct Vca {}
+struct Vca {
+    gain: f32,
+}
 
 impl Kernel for Vca {
+    fn show(&self) -> f32 {
+        self.gain
+    }
     fn reset(&mut self) {}
     fn tick(&mut self, p: &[f32], x: &[f32; 8]) -> [f32; 3] {
         let mut y = [0.; 3];
-        y[0] = x[0] * (p[0] + x[1]).max(0.);
+        self.gain = (p[0] + x[1]).max(0.);
+        y[0] = x[0] * self.gain;
         y
     }
 }
@@ -399,6 +429,9 @@ struct Sequencer {
 }
 
 impl Kernel for Sequencer {
+    fn show(&self) -> f32 {
+        if self.started { self.step as f32 } else { -1. }
+    }
     fn reset(&mut self) {
         self.gate = false;
         self.started = false;
@@ -468,11 +501,15 @@ impl Kernel for AdsrEnvelope {
 }
 
 struct Filter {
+    cutoff: f32,
     ic: [f32; 2],
     rate: f32,
 }
 
 impl Kernel for Filter {
+    fn show(&self) -> f32 {
+        self.cutoff
+    }
     fn reset(&mut self) {
         self.ic = [0.; 2];
     }
@@ -481,6 +518,7 @@ impl Kernel for Filter {
         let mut y = [0.; 3];
         {
             let f = (p[1] * exp2(x[1])).clamp(20., self.rate * 0.45);
+            self.cutoff = f;
             let g = (PI * f / self.rate).tan();
             let q = 2. - 1.95 * p[2];
             let a = 1. / (1. + g * (g + q));
@@ -553,6 +591,11 @@ struct MidiInput {
 }
 
 impl Kernel for MidiInput {
+    fn show(&self) -> f32 {
+        self.keys[..self.count]
+            .iter()
+            .fold(0u16, |bits, key| bits | (1 << (key % 12))) as f32
+    }
     fn note(&mut self, n: &Note) {
         if n.key > 127 {
             return;
@@ -682,7 +725,7 @@ impl Synth {
             ),
             "macro" => module!(3, Macro {}),
             "scale" => module!(2, Scale {}),
-            "vca" => module!(1, Vca {}),
+            "vca" => module!(1, Vca { gain: 0. }),
             "mixer" => module!(4, Mixer {}),
             "drive" => module!(2, Drive {}),
             "sequencer" => module!(
@@ -706,6 +749,7 @@ impl Synth {
             "filter" => module!(
                 3,
                 Filter {
+                    cutoff: 0.,
                     ic: [0.; 2],
                     rate: rate as f32,
                 }
