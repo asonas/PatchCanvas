@@ -1,0 +1,124 @@
+# Bass: eighth notes that jump to the octave, over eight chords.
+name = "bass"
+
+cables = [
+  "clock.gate -> eighth.clock",
+  "eighth.pitch_cv -> bar.clock",
+  "bar.pitch_cv -> bass_root.clock",
+  "eighth.pitch_cv -> bass_line.clock",
+  "eighth.pitch_cv -> bass_env.gate",
+  "bass_root.pitch_cv -> bass_saw.pitch_cv",
+  "bass_line.pitch_cv -> bass_saw.pitch_cv",
+  "bass_root.pitch_cv -> bass_sub.pitch_cv",
+  "bass_line.pitch_cv -> bass_sub.pitch_cv",
+  "bass_saw.out -> bass_filter.in",
+  "bass_env.out -> bass_sweep.in",
+  "bass_sweep.out -> bass_filter.cutoff_cv",
+  "bass_filter.out -> bass_vca.in",
+  "bass_sub.out -> bass_vca.in",
+  "bass_env.out -> bass_vca.cv",
+  "bass_vca.out -> bass_drive.in",
+  "bass_drive.out -> bass_out.left",
+]
+
+[modules.clock]
+type = "clock"
+at = [0, 0]
+rate = 7.2
+width = 0.5
+
+[modules.eighth]
+type = "sequencer"
+at = [0, 164]
+steps = 2
+step_1 = 12
+step_2 = 0
+
+[modules.bar]
+type = "sequencer"
+at = [0, 328]
+steps = 8
+step_1 = 12
+step_2 = 12
+step_3 = 12
+step_4 = 12
+step_5 = 12
+step_6 = 12
+step_7 = 12
+step_8 = 0
+
+[modules.bass_root]
+type = "sequencer"
+at = [184, 328]
+steps = 8
+step_1 = -2
+step_2 = 0
+step_3 = -3
+step_4 = 2
+step_5 = -5
+step_6 = -3
+step_7 = -2
+step_8 = 0
+
+[modules.bass_line]
+type = "sequencer"
+at = [184, 164]
+steps = 8
+step_1 = 0
+step_2 = 0
+step_3 = 12
+step_4 = 0
+step_5 = 0
+step_6 = 12
+step_7 = 0
+step_8 = 7
+
+[modules.bass_saw]
+type = "oscillator"
+at = [368, 164]
+waveform = "saw"
+frequency = 55
+amplitude = 0.5
+
+[modules.bass_sub]
+type = "oscillator"
+at = [368, 328]
+waveform = "sine"
+frequency = 55
+amplitude = 0.6
+
+[modules.bass_env]
+type = "adsr_envelope"
+at = [368, 0]
+attack = 0.003
+decay = 0.3
+sustain = 0.35
+release = 0.12
+
+[modules.bass_sweep]
+type = "scale"
+at = [552, 0]
+amount = 3
+
+[modules.bass_filter]
+type = "filter"
+at = [552, 164]
+mode = "lowpass"
+cutoff = 230
+resonance = 0.4
+
+[modules.bass_vca]
+type = "vca"
+at = [736, 164]
+gain = 0
+
+[modules.bass_drive]
+type = "drive"
+at = [920, 164]
+drive = 9
+mix = 0.6
+
+[modules.bass_out]
+type = "output"
+at = [1104, 164]
+level = -7

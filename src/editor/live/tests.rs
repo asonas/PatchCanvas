@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn opening_replaces_traces_and_discards_the_previous_wave_history() {
+    let p = crate::presets::PRESETS[5].patch();
+    let link = Arc::new(Link::new());
+    link.open(&p);
+    let mut engine = Engine::new(link.clone());
+    let mut live = Live::new();
+    tick(&mut engine, &mut live, &link, &p, 1);
+    let old = live.entries["osc"].trace.clone();
+    assert!(live.entries["osc"].latest.is_some());
+    link.open(&p);
+    live.update(&link, &p, Duration::from_secs(1));
+    let entry = &live.entries["osc"];
+    assert!(!Arc::ptr_eq(&old, &entry.trace));
+    assert!(entry.latest.is_none());
+    assert!(entry.outputs.iter().all(|h| h.samples.is_empty()));
+    tick(&mut engine, &mut live, &link, &p, 31);
+    assert!(live.entries["osc"].latest.is_some());
+}
+
+#[test]
 fn cached_lookup_matches_linear_history() {
     let p = Patch::parse(include_str!("../../../patches/acid_steps.patch")).unwrap();
     let link = Arc::new(Link::new());

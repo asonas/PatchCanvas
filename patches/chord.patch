@@ -1,0 +1,200 @@
+# Chord: four notes struck together, long-long-short.
+name = "chord"
+
+cables = [
+  "clock.gate -> eighth.clock",
+  "eighth.pitch_cv -> bar.clock",
+  "bar.pitch_cv -> voice_1.clock",
+  "bar.pitch_cv -> voice_2.clock",
+  "bar.pitch_cv -> voice_3.clock",
+  "bar.pitch_cv -> voice_4.clock",
+  "eighth.pitch_cv -> chord_beat.clock",
+  "eighth.pitch_cv -> chord_door.in",
+  "chord_beat.pitch_cv -> chord_door.cv",
+  "voice_1.pitch_cv -> chord_1.pitch_cv",
+  "voice_2.pitch_cv -> chord_2.pitch_cv",
+  "voice_3.pitch_cv -> chord_3.pitch_cv",
+  "voice_4.pitch_cv -> chord_4.pitch_cv",
+  "chord_1.out -> chord_mix.in1",
+  "chord_2.out -> chord_mix.in2",
+  "chord_3.out -> chord_mix.in3",
+  "chord_4.out -> chord_mix.in4",
+  "chord_door.out -> chord_env.gate",
+  "chord_mix.out -> chord_filter.in",
+  "chord_env.out -> chord_sweep.in",
+  "chord_sweep.out -> chord_filter.cutoff_cv",
+  "chord_filter.out -> chord_vca.in",
+  "chord_env.out -> chord_vca.cv",
+  "chord_vca.out -> chord_room.in",
+  "chord_room.left -> chord_out.left",
+  "chord_room.right -> chord_out.right",
+]
+
+[modules.clock]
+type = "clock"
+at = [0, 0]
+rate = 7.2
+width = 0.5
+
+[modules.eighth]
+type = "sequencer"
+at = [0, 164]
+steps = 2
+step_1 = 12
+step_2 = 0
+
+[modules.bar]
+type = "sequencer"
+at = [0, 328]
+steps = 8
+step_1 = 12
+step_2 = 12
+step_3 = 12
+step_4 = 12
+step_5 = 12
+step_6 = 12
+step_7 = 12
+step_8 = 0
+
+[modules.voice_1]
+type = "sequencer"
+at = [184, 0]
+steps = 8
+step_1 = -2
+step_2 = 0
+step_3 = -3
+step_4 = 2
+step_5 = -5
+step_6 = -3
+step_7 = -2
+step_8 = 0
+
+[modules.voice_2]
+type = "sequencer"
+at = [184, 164]
+steps = 8
+step_1 = 5
+step_2 = 7
+step_3 = 4
+step_4 = 5
+step_5 = 2
+step_6 = 4
+step_7 = 5
+step_8 = 5
+
+[modules.voice_3]
+type = "sequencer"
+at = [184, 328]
+steps = 8
+step_1 = 9
+step_2 = 9
+step_3 = 7
+step_4 = 9
+step_5 = 5
+step_6 = 7
+step_7 = 9
+step_8 = 10
+
+[modules.voice_4]
+type = "sequencer"
+at = [184, 492]
+steps = 8
+step_1 = 14
+step_2 = 16
+step_3 = 12
+step_4 = 12
+step_5 = 10
+step_6 = 12
+step_7 = 14
+step_8 = 14
+
+[modules.chord_beat]
+type = "sequencer"
+at = [0, 492]
+steps = 8
+step_1 = 12
+step_2 = 0
+step_3 = 0
+step_4 = 12
+step_5 = 0
+step_6 = 0
+step_7 = 12
+step_8 = 0
+
+[modules.chord_door]
+type = "vca"
+at = [184, 656]
+gain = 0
+
+[modules.chord_1]
+type = "oscillator"
+at = [368, 0]
+waveform = "saw"
+frequency = 220
+amplitude = 0.25
+
+[modules.chord_2]
+type = "oscillator"
+at = [368, 164]
+waveform = "saw"
+frequency = 220.5
+amplitude = 0.25
+
+[modules.chord_3]
+type = "oscillator"
+at = [368, 328]
+waveform = "saw"
+frequency = 219.6
+amplitude = 0.25
+
+[modules.chord_4]
+type = "oscillator"
+at = [368, 492]
+waveform = "saw"
+frequency = 220.3
+amplitude = 0.25
+
+[modules.chord_mix]
+type = "mixer"
+at = [552, 164]
+level_1 = 1
+level_2 = 1
+level_3 = 1
+level_4 = 1
+
+[modules.chord_env]
+type = "adsr_envelope"
+at = [552, 656]
+attack = 0.004
+decay = 0.45
+sustain = 0.2
+release = 0.35
+
+[modules.chord_sweep]
+type = "scale"
+at = [736, 492]
+amount = 2.4
+
+[modules.chord_filter]
+type = "filter"
+at = [736, 164]
+mode = "lowpass"
+cutoff = 900
+resonance = 0.25
+
+[modules.chord_vca]
+type = "vca"
+at = [920, 164]
+gain = 0
+
+[modules.chord_room]
+type = "reverb"
+at = [1104, 164]
+size = 0.6
+damping = 0.4
+mix = 0.35
+
+[modules.chord_out]
+type = "output"
+at = [1288, 164]
+level = -5

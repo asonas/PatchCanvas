@@ -7,6 +7,7 @@ pub mod layout;
 pub mod look;
 pub mod message;
 pub mod patch;
+pub mod presets;
 mod watch;
 pub use ferritron_graph;
 
@@ -205,6 +206,9 @@ impl Process for PatchCanvas {
         ];
         ctx.ramp(&ctx.params().level, &mut self.ramp[..n]);
         let engine = self.engine.as_mut().unwrap();
+        if run && self.running == 0. {
+            engine.restart();
+        }
         let notes = ctx.notes();
         let mut at = 0;
         let mut ni = 0;

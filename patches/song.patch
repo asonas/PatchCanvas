@@ -1,0 +1,744 @@
+# The four parts as one song of 64 bars: 2 minutes 22 seconds, then it starts again.
+# One step of bass_on, synth_on, chord_on, key, lift and bright is eight bars.
+name = "song"
+
+cables = [
+  "clock.gate -> eighth.clock",
+  "eighth.pitch_cv -> bar.clock",
+  "bar.pitch_cv -> phrase.clock",
+  "phrase.pitch_cv -> bass_on.clock",
+  "phrase.pitch_cv -> synth_on.clock",
+  "phrase.pitch_cv -> chord_on.clock",
+  "phrase.pitch_cv -> key.clock",
+  "phrase.pitch_cv -> lift.clock",
+  "phrase.pitch_cv -> bright.clock",
+  "bar.pitch_cv -> change.in",
+  "key.pitch_cv -> move.in",
+  "bright.pitch_cv -> glow.in",
+  "change.out -> voice_1.clock",
+  "change.out -> voice_2.clock",
+  "change.out -> voice_3.clock",
+  "change.out -> voice_4.clock",
+  "eighth.pitch_cv -> chord_beat.clock",
+  "eighth.pitch_cv -> chord_door.in",
+  "chord_beat.pitch_cv -> chord_door.cv",
+  "chord_on.pitch_cv -> chord_door.cv",
+  "voice_1.pitch_cv -> chord_1.pitch_cv",
+  "move.out -> chord_1.pitch_cv",
+  "voice_2.pitch_cv -> chord_2.pitch_cv",
+  "move.out -> chord_2.pitch_cv",
+  "voice_3.pitch_cv -> chord_3.pitch_cv",
+  "move.out -> chord_3.pitch_cv",
+  "voice_4.pitch_cv -> chord_4.pitch_cv",
+  "move.out -> chord_4.pitch_cv",
+  "chord_1.out -> chord_mix.in1",
+  "chord_2.out -> chord_mix.in2",
+  "chord_3.out -> chord_mix.in3",
+  "chord_4.out -> chord_mix.in4",
+  "chord_door.out -> chord_env.gate",
+  "chord_mix.out -> chord_filter.in",
+  "chord_env.out -> chord_sweep.in",
+  "chord_sweep.out -> chord_filter.cutoff_cv",
+  "glow.out -> chord_filter.cutoff_cv",
+  "chord_filter.out -> chord_vca.in",
+  "chord_env.out -> chord_vca.cv",
+  "chord_vca.out -> chord_room.in",
+  "chord_room.left -> chord_out.left",
+  "chord_room.right -> chord_out.right",
+  "eighth.pitch_cv -> bass_door.in",
+  "chord_beat.pitch_cv -> bass_door.cv",
+  "bass_on.pitch_cv -> bass_door.cv",
+  "bar.pitch_cv -> bass_root.clock",
+  "eighth.pitch_cv -> bass_line.clock",
+  "bass_door.out -> bass_env.gate",
+  "bass_root.pitch_cv -> bass_saw.pitch_cv",
+  "bass_line.pitch_cv -> bass_saw.pitch_cv",
+  "key.pitch_cv -> bass_saw.pitch_cv",
+  "bass_root.pitch_cv -> bass_sub.pitch_cv",
+  "bass_line.pitch_cv -> bass_sub.pitch_cv",
+  "key.pitch_cv -> bass_sub.pitch_cv",
+  "bass_saw.out -> bass_filter.in",
+  "bass_env.out -> bass_sweep.in",
+  "bass_sweep.out -> bass_filter.cutoff_cv",
+  "bass_filter.out -> bass_vca.in",
+  "bass_sub.out -> bass_vca.in",
+  "bass_env.out -> bass_vca.cv",
+  "bass_vca.out -> bass_drive.in",
+  "bass_drive.out -> bass_out.left",
+  "clock.gate -> synth_beat.clock",
+  "clock.gate -> synth_door.in",
+  "synth_beat.pitch_cv -> synth_door.cv",
+  "synth_on.pitch_cv -> synth_door.cv",
+  "synth_door.out -> synth_notes.clock",
+  "synth_door.out -> synth_accent.clock",
+  "synth_door.out -> synth_env.gate",
+  "bar.pitch_cv -> synth_turn.clock",
+  "bar.pitch_cv -> synth_open.clock",
+  "synth_notes.pitch_cv -> synth_square.pitch_cv",
+  "synth_turn.pitch_cv -> synth_square.pitch_cv",
+  "lift.pitch_cv -> synth_square.pitch_cv",
+  "synth_square.out -> synth_filter.in",
+  "synth_notes.pitch_cv -> synth_saw.pitch_cv",
+  "synth_turn.pitch_cv -> synth_saw.pitch_cv",
+  "lift.pitch_cv -> synth_saw.pitch_cv",
+  "synth_saw.out -> synth_filter.in",
+  "synth_accent.pitch_cv -> synth_filter.cutoff_cv",
+  "synth_open.pitch_cv -> synth_filter.cutoff_cv",
+  "bright.pitch_cv -> synth_filter.cutoff_cv",
+  "synth_env.out -> synth_sweep.in",
+  "synth_sweep.out -> synth_filter.cutoff_cv",
+  "synth_filter.out -> synth_vca.in",
+  "synth_env.out -> synth_vca.cv",
+  "synth_vca.out -> synth_out.left",
+  "synth_vca.out -> synth_out.right",
+  "synth_vca.out -> synth_echo_l.in",
+  "synth_vca.out -> synth_echo_r.in",
+  "synth_echo_l.out -> synth_out.left",
+  "synth_echo_r.out -> synth_out.right",
+  "change.out -> pad_env.gate",
+  "voice_1.pitch_cv -> pad_l1.pitch_cv",
+  "move.out -> pad_l1.pitch_cv",
+  "pad_l1.out -> pad_mix_l.in1",
+  "voice_2.pitch_cv -> pad_l2.pitch_cv",
+  "move.out -> pad_l2.pitch_cv",
+  "pad_l2.out -> pad_mix_l.in2",
+  "voice_3.pitch_cv -> pad_l3.pitch_cv",
+  "move.out -> pad_l3.pitch_cv",
+  "pad_l3.out -> pad_mix_l.in3",
+  "voice_4.pitch_cv -> pad_l4.pitch_cv",
+  "move.out -> pad_l4.pitch_cv",
+  "pad_l4.out -> pad_mix_l.in4",
+  "pad_mix_l.out -> pad_filter_l.in",
+  "pad_filter_l.out -> pad_vca_l.in",
+  "voice_1.pitch_cv -> pad_r1.pitch_cv",
+  "move.out -> pad_r1.pitch_cv",
+  "pad_r1.out -> pad_mix_r.in1",
+  "voice_2.pitch_cv -> pad_r2.pitch_cv",
+  "move.out -> pad_r2.pitch_cv",
+  "pad_r2.out -> pad_mix_r.in2",
+  "voice_3.pitch_cv -> pad_r3.pitch_cv",
+  "move.out -> pad_r3.pitch_cv",
+  "pad_r3.out -> pad_mix_r.in3",
+  "voice_4.pitch_cv -> pad_r4.pitch_cv",
+  "move.out -> pad_r4.pitch_cv",
+  "pad_r4.out -> pad_mix_r.in4",
+  "pad_mix_r.out -> pad_filter_r.in",
+  "pad_filter_r.out -> pad_vca_r.in",
+  "pad_lfo.out -> pad_filter_l.cutoff_cv",
+  "glow.out -> pad_filter_l.cutoff_cv",
+  "pad_env.out -> pad_vca_l.cv",
+  "pad_vca_l.out -> pad_out.left",
+  "pad_vca_l.out -> pad_hall.in",
+  "pad_hall.left -> pad_out.left",
+  "pad_lfo.out -> pad_filter_r.cutoff_cv",
+  "glow.out -> pad_filter_r.cutoff_cv",
+  "pad_env.out -> pad_vca_r.cv",
+  "pad_vca_r.out -> pad_out.right",
+  "pad_vca_r.out -> pad_hall.in",
+  "pad_hall.right -> pad_out.right",
+]
+
+[modules.clock]
+type = "clock"
+at = [0, 164]
+rate = 7.2
+width = 0.5
+
+[modules.eighth]
+type = "sequencer"
+at = [0, 492]
+steps = 2
+step_1 = 12
+step_2 = 0
+
+[modules.bar]
+type = "sequencer"
+at = [184, 492]
+steps = 8
+step_1 = 12
+step_2 = 12
+step_3 = 12
+step_4 = 12
+step_5 = 12
+step_6 = 12
+step_7 = 12
+step_8 = 0
+
+[modules.phrase]
+type = "sequencer"
+at = [0, 656]
+steps = 8
+step_1 = 12
+step_2 = 0
+step_3 = 0
+step_4 = 0
+step_5 = 0
+step_6 = 0
+step_7 = 0
+step_8 = 0
+
+[modules.bass_on]
+type = "sequencer"
+at = [0, 984]
+steps = 8
+step_1 = -12
+step_2 = 0
+step_3 = 0
+step_4 = 12
+step_5 = -12
+step_6 = 0
+step_7 = 12
+step_8 = -12
+
+[modules.synth_on]
+type = "sequencer"
+at = [184, 164]
+steps = 8
+step_1 = 0
+step_2 = 0
+step_3 = 12
+step_4 = 12
+step_5 = -12
+step_6 = 0
+step_7 = 12
+step_8 = 0
+
+[modules.chord_on]
+type = "sequencer"
+at = [368, 656]
+steps = 8
+step_1 = -12
+step_2 = -12
+step_3 = 0
+step_4 = 0
+step_5 = 0
+step_6 = 0
+step_7 = 12
+step_8 = -12
+
+[modules.key]
+type = "sequencer"
+at = [368, 1148]
+steps = 8
+step_1 = 0
+step_2 = 0
+step_3 = 0
+step_4 = 0
+step_5 = 0
+step_6 = 0
+step_7 = 2
+step_8 = 2
+
+[modules.lift]
+type = "sequencer"
+at = [184, 328]
+steps = 8
+step_1 = 0
+step_2 = 0
+step_3 = 0
+step_4 = 12
+step_5 = 0
+step_6 = 0
+step_7 = 14
+step_8 = 2
+
+[modules.bright]
+type = "sequencer"
+at = [736, 328]
+steps = 8
+step_1 = -8
+step_2 = -3
+step_3 = -2
+step_4 = 6
+step_5 = -5
+step_6 = 0
+step_7 = 8
+step_8 = -9
+
+[modules.change]
+type = "scale"
+at = [1288, 576]
+amount = 1
+
+[modules.move]
+type = "scale"
+at = [1472, 984]
+amount = 1
+
+[modules.glow]
+type = "scale"
+at = [2024, 492]
+amount = 0.8
+
+[modules.voice_1]
+type = "sequencer"
+at = [1472, 328]
+steps = 8
+step_1 = -2
+step_2 = 0
+step_3 = -3
+step_4 = 2
+step_5 = -5
+step_6 = -3
+step_7 = -2
+step_8 = 0
+
+[modules.voice_2]
+type = "sequencer"
+at = [1472, 492]
+steps = 8
+step_1 = 5
+step_2 = 7
+step_3 = 4
+step_4 = 5
+step_5 = 2
+step_6 = 4
+step_7 = 5
+step_8 = 5
+
+[modules.voice_3]
+type = "sequencer"
+at = [1472, 656]
+steps = 8
+step_1 = 9
+step_2 = 9
+step_3 = 7
+step_4 = 9
+step_5 = 5
+step_6 = 7
+step_7 = 9
+step_8 = 10
+
+[modules.voice_4]
+type = "sequencer"
+at = [1472, 820]
+steps = 8
+step_1 = 14
+step_2 = 16
+step_3 = 12
+step_4 = 12
+step_5 = 10
+step_6 = 12
+step_7 = 14
+step_8 = 14
+
+[modules.chord_beat]
+type = "sequencer"
+at = [184, 820]
+steps = 8
+step_1 = 12
+step_2 = 0
+step_3 = 0
+step_4 = 12
+step_5 = 0
+step_6 = 0
+step_7 = 12
+step_8 = 0
+
+[modules.chord_door]
+type = "vca"
+at = [552, 656]
+gain = 0
+
+[modules.chord_1]
+type = "oscillator"
+at = [1656, 0]
+waveform = "saw"
+frequency = 220
+amplitude = 0.25
+
+[modules.chord_2]
+type = "oscillator"
+at = [1656, 164]
+waveform = "saw"
+frequency = 220.5
+amplitude = 0.25
+
+[modules.chord_3]
+type = "oscillator"
+at = [1656, 328]
+waveform = "saw"
+frequency = 219.6
+amplitude = 0.25
+
+[modules.chord_4]
+type = "oscillator"
+at = [1656, 492]
+waveform = "saw"
+frequency = 220.3
+amplitude = 0.25
+
+[modules.chord_mix]
+type = "mixer"
+at = [1840, 164]
+level_1 = 1
+level_2 = 1
+level_3 = 1
+level_4 = 1
+
+[modules.chord_env]
+type = "adsr_envelope"
+at = [2024, 0]
+attack = 0.004
+decay = 0.45
+sustain = 0.2
+release = 0.35
+
+[modules.chord_sweep]
+type = "scale"
+at = [2208, 0]
+amount = 2.4
+
+[modules.chord_filter]
+type = "filter"
+at = [2024, 164]
+mode = "lowpass"
+cutoff = 900
+resonance = 0.25
+
+[modules.chord_vca]
+type = "vca"
+at = [2208, 164]
+gain = 0
+
+[modules.chord_room]
+type = "reverb"
+at = [2392, 164]
+size = 0.6
+damping = 0.4
+mix = 0.35
+
+[modules.chord_out]
+type = "output"
+at = [2576, 164]
+level = -5
+
+[modules.bass_door]
+type = "vca"
+at = [368, 820]
+gain = 0
+
+[modules.bass_root]
+type = "sequencer"
+at = [368, 984]
+steps = 8
+step_1 = -2
+step_2 = 0
+step_3 = -3
+step_4 = 2
+step_5 = -5
+step_6 = -3
+step_7 = -2
+step_8 = 0
+
+[modules.bass_line]
+type = "sequencer"
+at = [184, 1148]
+steps = 8
+step_1 = 0
+step_2 = 0
+step_3 = 12
+step_4 = 0
+step_5 = 0
+step_6 = 12
+step_7 = 0
+step_8 = 7
+
+[modules.bass_saw]
+type = "oscillator"
+at = [552, 984]
+waveform = "saw"
+frequency = 55
+amplitude = 0.5
+
+[modules.bass_sub]
+type = "oscillator"
+at = [552, 1148]
+waveform = "sine"
+frequency = 55
+amplitude = 0.6
+
+[modules.bass_env]
+type = "adsr_envelope"
+at = [552, 820]
+attack = 0.003
+decay = 0.3
+sustain = 0.35
+release = 0.12
+
+[modules.bass_sweep]
+type = "scale"
+at = [736, 820]
+amount = 3
+
+[modules.bass_filter]
+type = "filter"
+at = [736, 984]
+mode = "lowpass"
+cutoff = 230
+resonance = 0.4
+
+[modules.bass_vca]
+type = "vca"
+at = [920, 984]
+gain = 0
+
+[modules.bass_drive]
+type = "drive"
+at = [1104, 984]
+drive = 9
+mix = 0.6
+
+[modules.bass_out]
+type = "output"
+at = [1288, 984]
+level = -7
+
+[modules.synth_beat]
+type = "sequencer"
+at = [0, 0]
+steps = 8
+step_1 = 12
+step_2 = 0
+step_3 = 0
+step_4 = 12
+step_5 = 0
+step_6 = 0
+step_7 = 12
+step_8 = 0
+
+[modules.synth_door]
+type = "vca"
+at = [184, 0]
+gain = 0
+
+[modules.synth_notes]
+type = "sequencer"
+at = [368, 164]
+steps = 8
+step_1 = 0
+step_2 = 7
+step_3 = 12
+step_4 = 16
+step_5 = 14
+step_6 = 12
+step_7 = 7
+step_8 = 9
+
+[modules.synth_turn]
+type = "sequencer"
+at = [368, 328]
+steps = 8
+step_1 = 0
+step_2 = -5
+step_3 = -5
+step_4 = 0
+step_5 = -7
+step_6 = -5
+step_7 = 0
+step_8 = 5
+
+[modules.synth_accent]
+type = "sequencer"
+at = [368, 0]
+steps = 6
+step_1 = 12
+step_2 = 0
+step_3 = 4
+step_4 = 0
+step_5 = 8
+step_6 = 2
+
+[modules.synth_open]
+type = "sequencer"
+at = [552, 492]
+steps = 8
+step_1 = -4
+step_2 = -4
+step_3 = -2
+step_4 = -2
+step_5 = 0
+step_6 = 2
+step_7 = 5
+step_8 = 8
+
+[modules.synth_square]
+type = "oscillator"
+at = [552, 164]
+waveform = "square"
+frequency = 293.7
+amplitude = 0.22
+
+[modules.synth_saw]
+type = "oscillator"
+at = [552, 328]
+waveform = "saw"
+frequency = 294.6
+amplitude = 0.22
+
+[modules.synth_env]
+type = "adsr_envelope"
+at = [552, 0]
+attack = 0.002
+decay = 0.3
+sustain = 0.05
+release = 0.09
+
+[modules.synth_sweep]
+type = "scale"
+at = [736, 0]
+amount = 2.4
+
+[modules.synth_filter]
+type = "filter"
+at = [736, 164]
+mode = "lowpass"
+cutoff = 1000
+resonance = 0.35
+
+[modules.synth_vca]
+type = "vca"
+at = [920, 164]
+gain = 0
+
+[modules.synth_echo_l]
+type = "delay"
+at = [1104, 80]
+time = 0.4167
+feedback = 0.4
+mix = 1
+
+[modules.synth_echo_r]
+type = "delay"
+at = [1104, 248]
+time = 0.5556
+feedback = 0.35
+mix = 1
+
+[modules.synth_out]
+type = "output"
+at = [1288, 164]
+level = -11.5
+
+[modules.pad_lfo]
+type = "lfo"
+at = [2024, 904]
+rate = 0.07
+waveform = "sine"
+depth = 0.7
+
+[modules.pad_env]
+type = "adsr_envelope"
+at = [2208, 904]
+attack = 0.8
+decay = 1
+sustain = 0.85
+release = 1.4
+
+[modules.pad_mix_l]
+type = "mixer"
+at = [2024, 736]
+level_1 = 1
+level_2 = 1
+level_3 = 1
+level_4 = 1
+
+[modules.pad_l1]
+type = "oscillator"
+at = [1656, 656]
+waveform = "saw"
+frequency = 219.2
+amplitude = 0.16
+
+[modules.pad_l2]
+type = "oscillator"
+at = [1656, 820]
+waveform = "saw"
+frequency = 219.3
+amplitude = 0.16
+
+[modules.pad_l3]
+type = "oscillator"
+at = [1656, 984]
+waveform = "saw"
+frequency = 219.5
+amplitude = 0.16
+
+[modules.pad_l4]
+type = "oscillator"
+at = [1656, 1148]
+waveform = "saw"
+frequency = 219.6
+amplitude = 0.16
+
+[modules.pad_filter_l]
+type = "filter"
+at = [2208, 736]
+mode = "lowpass"
+cutoff = 1100
+resonance = 0.1
+
+[modules.pad_vca_l]
+type = "vca"
+at = [2392, 736]
+gain = 0
+
+[modules.pad_mix_r]
+type = "mixer"
+at = [2024, 1064]
+level_1 = 1
+level_2 = 1
+level_3 = 1
+level_4 = 1
+
+[modules.pad_r1]
+type = "oscillator"
+at = [1840, 656]
+waveform = "saw"
+frequency = 220.4
+amplitude = 0.16
+
+[modules.pad_r2]
+type = "oscillator"
+at = [1840, 820]
+waveform = "saw"
+frequency = 220.5
+amplitude = 0.16
+
+[modules.pad_r3]
+type = "oscillator"
+at = [1840, 984]
+waveform = "saw"
+frequency = 220.7
+amplitude = 0.16
+
+[modules.pad_r4]
+type = "oscillator"
+at = [1840, 1148]
+waveform = "saw"
+frequency = 220.8
+amplitude = 0.16
+
+[modules.pad_filter_r]
+type = "filter"
+at = [2208, 1064]
+mode = "lowpass"
+cutoff = 1100
+resonance = 0.1
+
+[modules.pad_vca_r]
+type = "vca"
+at = [2392, 1064]
+gain = 0
+
+[modules.pad_hall]
+type = "reverb"
+at = [2392, 904]
+size = 0.9
+damping = 0.4
+mix = 1
+
+[modules.pad_out]
+type = "output"
+at = [2576, 904]
+level = -14

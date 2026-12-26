@@ -199,6 +199,10 @@ fn dsp_show_reports_actual_state() {
 }
 
 fn render(p: &Patch, size: usize, len: usize) -> Vec<f32> {
+    render_stereo(p, size, len).0
+}
+
+fn render_stereo(p: &Patch, size: usize, len: usize) -> (Vec<f32>, Vec<f32>) {
     let link = Arc::new(Link::new());
     link.apply(p);
     let mut e = Engine::new(link);
@@ -219,7 +223,7 @@ fn render(p: &Patch, size: usize, len: usize) -> Vec<f32> {
         });
     }
     assert!(r.iter().all(|x| x.is_finite()));
-    l
+    (l, r)
 }
 
 fn dsp(kind: &str, values: &[f32], input: &[Vec<f32>], n: usize) -> Vec<Vec<f32>> {
@@ -424,17 +428,19 @@ fn notes_are_sample_accurate_and_last_priority() {
 
 #[test]
 fn examples_and_feedback_are_finite() {
-    for text in [
-        include_str!("../patches/echo_pluck.patch"),
-        include_str!("../patches/acid_steps.patch"),
-        include_str!("../patches/wind.patch"),
-        include_str!("../patches/midi_lead.patch"),
-        include_str!("../patches/feedback_drone.patch"),
-        include_str!("../patches/macro_sweep.patch"),
-    ] {
-        let p = Patch::parse(text).unwrap();
-        let a = render(&p, 64, 48000);
-        assert!(a.iter().all(|v| v.is_finite() && v.abs() <= 1.));
+    for preset in &crate::presets::PRESETS {
+        let p = preset.patch();
+        assert_eq!(p.name, preset.id);
+        assert!(Arc::ptr_eq(&p, &preset.patch()));
+        assert_eq!(*p, Patch::parse(&p.to_text()).unwrap());
+        let (a, right) = render_stereo(&p, 64, 48000 * 8);
+        assert!(
+            a.iter()
+                .chain(&right)
+                .all(|v| v.is_finite() && v.abs() <= 1.),
+            "{}",
+            p.name
+        );
         assert!(a.iter().any(|v| v.abs() > 0.01));
         for block in [37, 480, 512] {
             let b = render(&p, block, 48000);
@@ -445,6 +451,137 @@ fn examples_and_feedback_are_finite() {
             );
         }
     }
+}
+
+#[test]
+fn song_contains_the_four_parts_with_identical_settings() {
+    let song = crate::presets::PRESETS[4].patch();
+    for preset in &crate::presets::PRESETS[..4] {
+        for m in &preset.patch().modules {
+            if ["bass_", "synth_", "chord_", "pad_", "voice_"]
+                .iter()
+                .any(|p| m.id.starts_with(p))
+                || matches!(m.id.as_str(), "clock" | "eighth" | "bar")
+            {
+                let combined = song.module(&m.id).unwrap();
+                assert_eq!(m.spec, combined.spec, "{}", m.id);
+                assert_eq!(m.values, combined.values, "{}", m.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn opening_and_reopening_restart_even_when_an_edit_overtakes_publication() {
+    use crate::document::Document;
+    let link = Arc::new(Link::new());
+    let document = Document::new(link.clone());
+    let mut e = Engine::new(link.clone());
+    let (mut l, mut r) = ([0.; 4096], [0.; 4096]);
+    let process = |e: &mut Engine, l: &mut [f32], r: &mut [f32]| {
+        e.process(Block {
+            notes: &[],
+            macros: [0.; 8],
+            left: l,
+            right: r,
+        })
+    };
+    document.preset(0);
+    for _ in 0..8 {
+        process(&mut e, &mut l, &mut r);
+    }
+    for edit_after_open in [false, true] {
+        for _ in 0..2 {
+            document.preset(4);
+            if edit_after_open {
+                document.edit(|p| {
+                    p.add("noise", [0., 0.]);
+                });
+            }
+            process(&mut e, &mut l, &mut r);
+            let p = document.snapshot().patch;
+            let reference = render(&p, 64, l.len());
+            assert_eq!(&l[480..], &reference[480..]);
+            assert!(l.iter().any(|x| x.abs() > 0.001));
+            link.collect();
+            process(&mut e, &mut l, &mut r);
+        }
+    }
+    // File opening and state restoration have the same restart semantics.
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("patches/song.patch");
+    document.open(&file).unwrap();
+    process(&mut e, &mut l, &mut r);
+    let reference = render(&document.snapshot().patch, 64, l.len());
+    assert_eq!(&l[480..], &reference[480..]);
+    let state = document.to_state();
+    document.from_state(&state).unwrap();
+    process(&mut e, &mut l, &mut r);
+    assert_eq!(&l[480..], &reference[480..]);
+}
+
+#[test]
+fn stopped_playback_restarts_and_keeps_held_keys_without_allocating() {
+    use ferritron::testing::Harness;
+    for (index, held_before_play) in [(4, false), (8, false), (8, true), (9, false)] {
+        let mut h = Harness::<crate::PatchCanvas>::new(48000., 512);
+        let s = h.instance().shared::<crate::Shared>().unwrap();
+        s.document.preset(index);
+        let (mut l, mut r) = ([0.; 512], [0.; 512]);
+        if index == 8 {
+            h.note_on(0, 69, 0.8);
+        }
+        if held_before_play {
+            h.set_param("run", 0.);
+            h.process(&mut [&mut l, &mut r]);
+            assert_eq!(l, [0.; 512]);
+            h.set_param("run", 1.);
+        }
+        h.process(&mut [&mut l, &mut r]);
+        let first = (l, r);
+        for _ in 0..12 {
+            h.process(&mut [&mut l, &mut r]);
+        }
+        h.set_param("run", 0.);
+        for _ in 0..4 {
+            h.process(&mut [&mut l, &mut r]);
+        }
+        assert_eq!(l, [0.; 512]);
+        h.set_param("run", 1.);
+        h.process(&mut [&mut l, &mut r]);
+        assert_eq!((l, r), first, "{}", crate::presets::PRESETS[index].id);
+        assert!(l.iter().any(|x| x.abs() > 0.0001));
+        h.assert_no_alloc();
+    }
+}
+
+#[test]
+fn resuming_before_silence_preserves_phase_without_allocating() {
+    use ferritron::testing::Harness;
+    let mut a = Harness::<crate::PatchCanvas>::new(48000., 128);
+    let mut b = Harness::<crate::PatchCanvas>::new(48000., 128);
+    for h in [&mut a, &mut b] {
+        h.instance()
+            .shared::<crate::Shared>()
+            .unwrap()
+            .document
+            .edit(|p| *p = simple());
+    }
+    let (mut l, mut r, mut x, mut y) = ([0.; 128], [0.; 128], [0.; 128], [0.; 128]);
+    for _ in 0..8 {
+        a.process(&mut [&mut l, &mut r]);
+        b.process(&mut [&mut x, &mut y]);
+    }
+    a.set_param("run", 0.);
+    a.process(&mut [&mut l, &mut r]);
+    b.process(&mut [&mut x, &mut y]);
+    a.set_param("run", 1.);
+    for _ in 0..4 {
+        a.process(&mut [&mut l, &mut r]);
+        b.process(&mut [&mut x, &mut y]);
+    }
+    assert_eq!((l, r), (x, y));
+    a.assert_no_alloc();
+    b.assert_no_alloc();
 }
 
 #[test]
@@ -521,7 +658,7 @@ fn echo_plucks_and_echo_tail() {
 }
 
 #[test]
-fn run_freezes_and_resumes_without_a_step() {
+fn silent_blocks_do_not_change_the_restarted_sound() {
     use ferritron::testing::Harness;
     fn setup() -> Harness<crate::PatchCanvas> {
         let h = Harness::<crate::PatchCanvas>::new(48000., 512);

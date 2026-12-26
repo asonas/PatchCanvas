@@ -59,10 +59,13 @@ impl Live {
         let elapsed = now.saturating_sub(self.last).as_secs_f64().min(0.1);
         self.last = now;
         self.entries.retain(|id, e| {
-            patch
-                .modules
-                .iter()
-                .any(|m| m.id == *id && m.spec.kind == e.kind)
+            patch.modules.iter().any(|m| {
+                m.id == *id
+                    && m.spec.kind == e.kind
+                    && link
+                        .trace(id, e.kind)
+                        .is_some_and(|t| Arc::ptr_eq(&t, &e.trace))
+            })
         });
         let mut played = false;
         for m in &patch.modules {

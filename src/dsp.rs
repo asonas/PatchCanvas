@@ -18,6 +18,9 @@ pub trait Dsp: Send {
 
     fn process(&mut self, v: &Values, i: &[&[f32]], o: &mut [&mut [f32]]);
     fn reset(&mut self);
+    fn restart(&mut self, _: &Values) {
+        self.reset();
+    }
     fn routing(&mut self, _: bool) {}
     fn note(&mut self, _: &Note) {}
 }
@@ -186,6 +189,9 @@ trait Kernel: Send {
     fn tick(&mut self, p: &[f32], x: &[f32; 8]) -> [f32; 3];
     fn reset(&mut self) {}
     fn note(&mut self, _: &Note) {}
+    fn restart(&mut self) {
+        self.reset();
+    }
     fn routing(&mut self, _: bool) {}
 }
 
@@ -210,6 +216,15 @@ impl<K: Kernel, const N: usize> Dsp for Module<K, N> {
 
     fn reset(&mut self) {
         self.kernel.reset();
+    }
+
+    fn restart(&mut self, v: &Values) {
+        self.kernel.restart();
+        self.smooth.smooth = 0;
+        self.smooth.delta.fill(0.);
+        for j in 0..N {
+            self.smooth.p[j] = self.smooth.encode(j, v.get(j));
+        }
     }
 
     fn note(&mut self, n: &Note) {
@@ -591,6 +606,10 @@ struct MidiInput {
 }
 
 impl Kernel for MidiInput {
+    fn restart(&mut self) {
+        self.pitch = 0.;
+        self.retrigger = false;
+    }
     fn show(&self) -> f32 {
         self.keys[..self.count]
             .iter()

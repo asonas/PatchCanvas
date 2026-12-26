@@ -1,0 +1,243 @@
+# Pad: the chords held by eight saws, wide and slow.
+name = "pad"
+
+cables = [
+  "clock.gate -> eighth.clock",
+  "eighth.pitch_cv -> bar.clock",
+  "bar.pitch_cv -> voice_1.clock",
+  "bar.pitch_cv -> voice_2.clock",
+  "bar.pitch_cv -> voice_3.clock",
+  "bar.pitch_cv -> voice_4.clock",
+  "bar.pitch_cv -> pad_env.gate",
+  "voice_1.pitch_cv -> pad_l1.pitch_cv",
+  "pad_l1.out -> pad_mix_l.in1",
+  "voice_2.pitch_cv -> pad_l2.pitch_cv",
+  "pad_l2.out -> pad_mix_l.in2",
+  "voice_3.pitch_cv -> pad_l3.pitch_cv",
+  "pad_l3.out -> pad_mix_l.in3",
+  "voice_4.pitch_cv -> pad_l4.pitch_cv",
+  "pad_l4.out -> pad_mix_l.in4",
+  "pad_mix_l.out -> pad_filter_l.in",
+  "pad_filter_l.out -> pad_vca_l.in",
+  "voice_1.pitch_cv -> pad_r1.pitch_cv",
+  "pad_r1.out -> pad_mix_r.in1",
+  "voice_2.pitch_cv -> pad_r2.pitch_cv",
+  "pad_r2.out -> pad_mix_r.in2",
+  "voice_3.pitch_cv -> pad_r3.pitch_cv",
+  "pad_r3.out -> pad_mix_r.in3",
+  "voice_4.pitch_cv -> pad_r4.pitch_cv",
+  "pad_r4.out -> pad_mix_r.in4",
+  "pad_mix_r.out -> pad_filter_r.in",
+  "pad_filter_r.out -> pad_vca_r.in",
+  "pad_lfo.out -> pad_filter_l.cutoff_cv",
+  "pad_env.out -> pad_vca_l.cv",
+  "pad_vca_l.out -> pad_out.left",
+  "pad_vca_l.out -> pad_hall.in",
+  "pad_hall.left -> pad_out.left",
+  "pad_lfo.out -> pad_filter_r.cutoff_cv",
+  "pad_env.out -> pad_vca_r.cv",
+  "pad_vca_r.out -> pad_out.right",
+  "pad_vca_r.out -> pad_hall.in",
+  "pad_hall.right -> pad_out.right",
+]
+
+[modules.clock]
+type = "clock"
+at = [0, 80]
+rate = 7.2
+width = 0.5
+
+[modules.eighth]
+type = "sequencer"
+at = [0, 248]
+steps = 2
+step_1 = 12
+step_2 = 0
+
+[modules.bar]
+type = "sequencer"
+at = [0, 408]
+steps = 8
+step_1 = 12
+step_2 = 12
+step_3 = 12
+step_4 = 12
+step_5 = 12
+step_6 = 12
+step_7 = 12
+step_8 = 0
+
+[modules.voice_1]
+type = "sequencer"
+at = [184, 0]
+steps = 8
+step_1 = -2
+step_2 = 0
+step_3 = -3
+step_4 = 2
+step_5 = -5
+step_6 = -3
+step_7 = -2
+step_8 = 0
+
+[modules.voice_2]
+type = "sequencer"
+at = [184, 164]
+steps = 8
+step_1 = 5
+step_2 = 7
+step_3 = 4
+step_4 = 5
+step_5 = 2
+step_6 = 4
+step_7 = 5
+step_8 = 5
+
+[modules.voice_3]
+type = "sequencer"
+at = [184, 328]
+steps = 8
+step_1 = 9
+step_2 = 9
+step_3 = 7
+step_4 = 9
+step_5 = 5
+step_6 = 7
+step_7 = 9
+step_8 = 10
+
+[modules.voice_4]
+type = "sequencer"
+at = [184, 492]
+steps = 8
+step_1 = 14
+step_2 = 16
+step_3 = 12
+step_4 = 12
+step_5 = 10
+step_6 = 12
+step_7 = 14
+step_8 = 14
+
+[modules.pad_lfo]
+type = "lfo"
+at = [736, 248]
+rate = 0.07
+waveform = "sine"
+depth = 0.7
+
+[modules.pad_env]
+type = "adsr_envelope"
+at = [920, 248]
+attack = 0.8
+decay = 1
+sustain = 0.85
+release = 1.4
+
+[modules.pad_mix_l]
+type = "mixer"
+at = [736, 80]
+level_1 = 1
+level_2 = 1
+level_3 = 1
+level_4 = 1
+
+[modules.pad_l1]
+type = "oscillator"
+at = [368, 0]
+waveform = "saw"
+frequency = 219.2
+amplitude = 0.16
+
+[modules.pad_l2]
+type = "oscillator"
+at = [368, 164]
+waveform = "saw"
+frequency = 219.3
+amplitude = 0.16
+
+[modules.pad_l3]
+type = "oscillator"
+at = [368, 328]
+waveform = "saw"
+frequency = 219.5
+amplitude = 0.16
+
+[modules.pad_l4]
+type = "oscillator"
+at = [368, 492]
+waveform = "saw"
+frequency = 219.6
+amplitude = 0.16
+
+[modules.pad_filter_l]
+type = "filter"
+at = [920, 80]
+mode = "lowpass"
+cutoff = 1100
+resonance = 0.1
+
+[modules.pad_vca_l]
+type = "vca"
+at = [1104, 80]
+gain = 0
+
+[modules.pad_mix_r]
+type = "mixer"
+at = [736, 408]
+level_1 = 1
+level_2 = 1
+level_3 = 1
+level_4 = 1
+
+[modules.pad_r1]
+type = "oscillator"
+at = [552, 0]
+waveform = "saw"
+frequency = 220.4
+amplitude = 0.16
+
+[modules.pad_r2]
+type = "oscillator"
+at = [552, 164]
+waveform = "saw"
+frequency = 220.5
+amplitude = 0.16
+
+[modules.pad_r3]
+type = "oscillator"
+at = [552, 328]
+waveform = "saw"
+frequency = 220.7
+amplitude = 0.16
+
+[modules.pad_r4]
+type = "oscillator"
+at = [552, 492]
+waveform = "saw"
+frequency = 220.8
+amplitude = 0.16
+
+[modules.pad_filter_r]
+type = "filter"
+at = [920, 408]
+mode = "lowpass"
+cutoff = 1100
+resonance = 0.1
+
+[modules.pad_vca_r]
+type = "vca"
+at = [1104, 408]
+gain = 0
+
+[modules.pad_hall]
+type = "reverb"
+at = [1104, 248]
+size = 0.9
+damping = 0.4
+mix = 1
+
+[modules.pad_out]
+type = "output"
+at = [1288, 248]
+level = -14

@@ -102,6 +102,7 @@ pub struct Block<'a> {
 }
 
 struct Control {
+    generation: u64,
     patch: Option<Patch>,
     rate: f64,
     values: HashMap<u64, Arc<Values>>,
@@ -129,6 +130,7 @@ impl Link {
             pending: AtomicPtr::new(ptr::null_mut()),
             retired: AtomicPtr::new(ptr::null_mut()),
             control: Mutex::new(Control {
+                generation: 0,
                 patch: None,
                 rate: 48000.,
                 values: HashMap::new(),
@@ -140,8 +142,21 @@ impl Link {
     }
 
     pub fn apply(&self, patch: &Patch) {
+        self.update(patch, false);
+    }
+
+    pub fn open(&self, patch: &Patch) {
+        self.update(patch, true);
+    }
+
+    fn update(&self, patch: &Patch, restart: bool) {
         self.collect();
         let mut c = self.control.lock().unwrap();
+        if restart {
+            c.generation = c.generation.wrapping_add(1);
+            c.values.clear();
+            c.traces.clear();
+        }
         for m in &patch.modules {
             c.traces
                 .entry(key(&(m.id.as_str(), m.spec.kind)))
@@ -161,7 +176,7 @@ impl Link {
                 a.store(b.to_bits(), Ordering::Relaxed);
             }
         }
-        let rebuild = c.patch.as_ref().is_none_or(|p| !p.same_structure(patch));
+        let rebuild = restart || c.patch.as_ref().is_none_or(|p| !p.same_structure(patch));
         c.patch = Some(patch.clone());
         if rebuild {
             self.publish(&c);
@@ -170,7 +185,13 @@ impl Link {
 
     fn publish(&self, c: &Control) {
         if let Some(p) = &c.patch {
-            let next = Box::into_raw(Box::new(Render::new(p, c.rate, &c.values, &c.traces)));
+            let next = Box::into_raw(Box::new(Render::new(
+                p,
+                c.rate,
+                &c.values,
+                &c.traces,
+                c.generation,
+            )));
             let old = self.pending.swap(next, Ordering::AcqRel);
             dispose(old);
             self.builds.fetch_add(1, Ordering::Relaxed);
@@ -254,6 +275,7 @@ impl Node for ModuleNode {
 }
 
 struct Render {
+    generation: u64,
     graph: Graph,
     nodes: Vec<NodeId>,
     rate: f64,
@@ -265,6 +287,7 @@ impl Render {
         rate: f64,
         values: &HashMap<u64, Arc<Values>>,
         traces: &HashMap<u64, Arc<Trace>>,
+        generation: u64,
     ) -> Self {
         let mut g = Graph::new(8, 2);
         let mut nodes = Vec::new();
@@ -354,6 +377,7 @@ impl Render {
         }
         g.prepare(CHUNK).unwrap();
         Self {
+            generation,
             graph: g,
             nodes,
             rate,
@@ -361,7 +385,7 @@ impl Render {
     }
 
     fn inherit(&mut self, old: &mut Self) {
-        if self.rate != old.rate {
+        if self.rate != old.rate || self.generation != old.generation {
             return;
         }
         for &a in &self.nodes {
@@ -445,6 +469,22 @@ impl Engine {
             // SAFETY: current is exclusively owned by this Engine.
             unsafe {
                 (*self.current).graph.reset();
+            }
+        }
+        self.last = [0.; 2];
+        self.correction = [0.; 2];
+        self.remaining = 0;
+        self.switched = false;
+    }
+
+    /// Rewind prepared storage while retaining held MIDI keys.
+    pub fn restart(&mut self) {
+        if !self.current.is_null() {
+            // SAFETY: current is exclusively owned by this engine.
+            let r = unsafe { &mut *self.current };
+            for &id in &r.nodes {
+                let n = r.graph.node_mut::<ModuleNode>(id).unwrap();
+                n.dsp.restart(&n.values);
             }
         }
         self.last = [0.; 2];
@@ -541,5 +581,27 @@ impl Drop for Engine {
     fn drop(&mut self) {
         dispose(self.current);
         self.link.consumer.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_never_changes_the_values_used_by_the_previous_render() {
+        let link = Link::new();
+        let old = crate::presets::PRESETS[5].patch();
+        link.open(&old);
+        let k = key(&("osc", "oscillator"));
+        let values = link.control.lock().unwrap().values[&k].clone();
+        let before = values.get(2);
+        let mut next = (*old).clone();
+        next.module_mut("osc").unwrap().values[2] = 0.123;
+        link.open(&next);
+        let c = link.control.lock().unwrap();
+        assert!(!Arc::ptr_eq(&values, &c.values[&k]));
+        assert_eq!(values.get(2), before);
+        assert_eq!(c.values[&k].get(2), 0.123);
     }
 }

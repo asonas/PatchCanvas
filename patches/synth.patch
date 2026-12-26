@@ -1,0 +1,164 @@
+# Synth: eight notes in sixteenths that follow the chords, with an echo on each side.
+name = "synth"
+
+cables = [
+  "clock.gate -> eighth.clock",
+  "eighth.pitch_cv -> bar.clock",
+  "clock.gate -> synth_notes.clock",
+  "clock.gate -> synth_accent.clock",
+  "clock.gate -> synth_env.gate",
+  "bar.pitch_cv -> synth_turn.clock",
+  "bar.pitch_cv -> synth_open.clock",
+  "synth_notes.pitch_cv -> synth_square.pitch_cv",
+  "synth_turn.pitch_cv -> synth_square.pitch_cv",
+  "synth_square.out -> synth_filter.in",
+  "synth_notes.pitch_cv -> synth_saw.pitch_cv",
+  "synth_turn.pitch_cv -> synth_saw.pitch_cv",
+  "synth_saw.out -> synth_filter.in",
+  "synth_accent.pitch_cv -> synth_filter.cutoff_cv",
+  "synth_open.pitch_cv -> synth_filter.cutoff_cv",
+  "synth_env.out -> synth_sweep.in",
+  "synth_sweep.out -> synth_filter.cutoff_cv",
+  "synth_filter.out -> synth_vca.in",
+  "synth_env.out -> synth_vca.cv",
+  "synth_vca.out -> synth_out.left",
+  "synth_vca.out -> synth_out.right",
+  "synth_vca.out -> synth_echo_l.in",
+  "synth_vca.out -> synth_echo_r.in",
+  "synth_echo_l.out -> synth_out.left",
+  "synth_echo_r.out -> synth_out.right",
+]
+
+[modules.clock]
+type = "clock"
+at = [0, 0]
+rate = 7.2
+width = 0.5
+
+[modules.eighth]
+type = "sequencer"
+at = [0, 164]
+steps = 2
+step_1 = 12
+step_2 = 0
+
+[modules.bar]
+type = "sequencer"
+at = [0, 328]
+steps = 8
+step_1 = 12
+step_2 = 12
+step_3 = 12
+step_4 = 12
+step_5 = 12
+step_6 = 12
+step_7 = 12
+step_8 = 0
+
+[modules.synth_notes]
+type = "sequencer"
+at = [184, 164]
+steps = 8
+step_1 = 0
+step_2 = 7
+step_3 = 12
+step_4 = 16
+step_5 = 14
+step_6 = 12
+step_7 = 7
+step_8 = 9
+
+[modules.synth_turn]
+type = "sequencer"
+at = [184, 328]
+steps = 8
+step_1 = 0
+step_2 = -5
+step_3 = -5
+step_4 = 0
+step_5 = -7
+step_6 = -5
+step_7 = 0
+step_8 = 5
+
+[modules.synth_accent]
+type = "sequencer"
+at = [368, 492]
+steps = 6
+step_1 = 12
+step_2 = 0
+step_3 = 4
+step_4 = 0
+step_5 = 8
+step_6 = 2
+
+[modules.synth_open]
+type = "sequencer"
+at = [184, 492]
+steps = 8
+step_1 = -4
+step_2 = -4
+step_3 = -2
+step_4 = -2
+step_5 = 0
+step_6 = 2
+step_7 = 5
+step_8 = 8
+
+[modules.synth_square]
+type = "oscillator"
+at = [368, 164]
+waveform = "square"
+frequency = 293.7
+amplitude = 0.22
+
+[modules.synth_saw]
+type = "oscillator"
+at = [368, 328]
+waveform = "saw"
+frequency = 294.6
+amplitude = 0.22
+
+[modules.synth_env]
+type = "adsr_envelope"
+at = [368, 0]
+attack = 0.002
+decay = 0.3
+sustain = 0.05
+release = 0.09
+
+[modules.synth_sweep]
+type = "scale"
+at = [552, 0]
+amount = 2.4
+
+[modules.synth_filter]
+type = "filter"
+at = [552, 164]
+mode = "lowpass"
+cutoff = 1000
+resonance = 0.35
+
+[modules.synth_vca]
+type = "vca"
+at = [736, 164]
+gain = 0
+
+[modules.synth_echo_l]
+type = "delay"
+at = [920, 80]
+time = 0.4167
+feedback = 0.4
+mix = 1
+
+[modules.synth_echo_r]
+type = "delay"
+at = [920, 248]
+time = 0.5556
+feedback = 0.35
+mix = 1
+
+[modules.synth_out]
+type = "output"
+at = [1104, 164]
+level = -11.5

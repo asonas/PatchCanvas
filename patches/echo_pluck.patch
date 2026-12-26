@@ -62,4 +62,4 @@ mix = 0.35
 [modules.out]
 type = "output"
 at = [832, 184]
-level = 0.0
+level = 6

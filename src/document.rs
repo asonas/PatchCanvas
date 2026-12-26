@@ -12,6 +12,7 @@ use std::{
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub patch: Arc<Patch>,
+    pub preset: Option<usize>,
     pub revision: u64,
     pub reloaded: u64,
     pub dirty: bool,
@@ -105,10 +106,8 @@ fn state(s: &Inner) -> String {
 
 impl Document {
     pub fn new(link: Arc<engine::Link>) -> Self {
-        let patch = Arc::new(
-            Patch::parse(include_str!("../patches/echo_pluck.patch")).expect("bundled patch"),
-        );
-        link.apply(&patch);
+        let patch = crate::presets::PRESETS[crate::presets::START].patch();
+        link.open(&patch);
         Self {
             inner: Mutex::new(Inner {
                 patch: patch.clone(),
@@ -142,6 +141,9 @@ impl Document {
         Snapshot {
             reloaded: s.reloaded,
             patch: s.patch.clone(),
+            preset: crate::presets::PRESETS
+                .iter()
+                .position(|p| *p.patch() == *s.clean),
             revision: self.revision(),
             dirty: dirty(&s),
             file: s.file.clone(),
@@ -290,8 +292,28 @@ impl Document {
         s.pending = None;
         s.stamp = stamp(path);
         s.disk_text = Some(text);
-        self.changed(&s, true);
+        self.link.open(&s.patch);
+        self.changed(&s, false);
         Ok(())
+    }
+
+    pub fn preset(&self, index: usize) {
+        let mut s = self.inner.lock().unwrap();
+        s.patch = crate::presets::PRESETS[index].patch();
+        s.clean = s.patch.clone();
+        s.file = None;
+        s.undo.clear();
+        s.redo.clear();
+        s.gesture = 0;
+        s.gesture_saved = false;
+        s.gesture_before = None;
+        s.disk_changed = false;
+        s.notice = None;
+        s.pending = None;
+        s.stamp = None;
+        s.disk_text = None;
+        self.link.open(&s.patch);
+        self.changed(&s, false);
     }
 
     pub fn save(&self) -> Result<(), Message> {
@@ -491,7 +513,8 @@ impl Document {
                 false,
             );
         }
-        self.changed(&s, true);
+        self.link.open(&s.patch);
+        self.changed(&s, false);
         Ok(())
     }
 

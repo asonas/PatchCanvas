@@ -60,4 +60,4 @@ gain = 0
 [modules.out]
 type = "output"
 at = [1040, 92]
-level = -2
+level = 2
