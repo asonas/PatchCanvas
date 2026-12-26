@@ -8,8 +8,10 @@ type = "aumu"
 subtype = "PtCv"
 manufacturer = "Exmp"
 [view]
-backend = "gpu"
-editor = "DotView<Editor>"
+backend = "web"
+entry = "ui"
+background = "#f1f5f9"
+preload = false
 size = [1280, 780]
 resizable = true
 min_size = [900, 560]

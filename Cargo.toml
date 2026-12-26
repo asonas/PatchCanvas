@@ -8,9 +8,17 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ferritron = { path = "../../Ztraqto/Ferritron/.worktrees/verify-macos-arm64/crates/ferritron", version = "2.5.0", features = ["vst3", "clap", "au", "standalone", "dsp", "fng"] }
+ferritron = { path = "../../Ztraqto/Ferritron/.worktrees/verify-macos-arm64/crates/ferritron", version = "2.5.0", features = ["vst3", "clap", "au", "standalone", "dsp", "fng", "web"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 ferritron-graph = { path = "../../Ztraqto/Ferritron/.worktrees/verify-macos-arm64/crates/ferritron-graph" }
 toml = { version = "1", features = ["preserve_order"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSResponder", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSURL"] }
+block2 = "0.6"
 
 [features]
 alloc-check = ["ferritron/alloc-check"]

@@ -1,4 +1,7 @@
+mod bridge;
 pub mod catalogue;
+#[cfg(target_os = "macos")]
+mod dialog;
 pub mod document;
 pub mod dsp;
 pub mod editor;
@@ -12,9 +15,7 @@ mod watch;
 pub use ferritron_graph;
 
 use document::Document;
-use editor::Editor;
 use ferritron::prelude::*;
-use look::view::DotView;
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering},
@@ -167,6 +168,7 @@ impl Process for PatchCanvas {
             }
         });
         instance.attach(shared.clone());
+        bridge::install(instance, &shared);
         self.engine = Some(engine::Engine::new(shared.link.clone()));
         self.watch = Some(watch::Watch::new(shared.clone(), instance.clone()));
         self.shared = Some(shared);

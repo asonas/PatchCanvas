@@ -1,0 +1,75 @@
+.seq {
+  height:100%;padding:13px 15px 15px;
+  display:grid;grid-template-rows:38px 1fr;gap:13px;
+  font-size:20px;line-height:1;font-weight:550;font-variant-numeric:tabular-nums;
+}
+.seq-controls {display:grid;grid-template-columns:84px 1fr 100px 38px;gap:10px;align-items:stretch}
+.seq-menu,.seq-length,.seq-expand {
+  border:2px solid var(--ink);border-radius:6px;display:flex;align-items:center;
+  align-self:stretch;position:relative;min-width:0;justify-content:center
+}
+.seq-menu select {
+  appearance:none;-webkit-appearance:none;background:transparent;border:0;
+  padding:0 26px 0 10px;width:100%;height:100%;cursor:pointer;
+  font-size:19px;font-weight:600;letter-spacing:-.025em
+}
+.seq-menu:nth-child(2) select {font-size:17px;letter-spacing:-.025em}
+.seq-menu option,.seq-menu optgroup {background:var(--paper);color:var(--ink)}
+.seq-menu svg {position:absolute;right:7px;pointer-events:none}
+.seq-length {overflow:hidden}
+.seq-length button {height:100%;flex:1;font-weight:650}
+.seq-length:has(button:nth-child(3)) button {font-size:16px}
+.seq-length button+button {border-left:2px solid var(--ink)}
+.seq-length button[aria-pressed=true],.seq-expand:active,.seq-head button[aria-current] {
+  background:var(--ink);color:var(--paper)
+}
+.seq-length button:focus-visible,.seq-head button:focus-visible {outline-color:currentColor;outline-offset:-4px}
+.seq-menu:focus-within,.seq-menu:hover,.seq-expand:hover {box-shadow:inset 0 0 0 1px var(--ink)}
+.seq-menu select:focus-visible {outline:2px dashed var(--ink);outline-offset:4px}
+.seq-roll {
+  --cols:54px repeat(var(--columns),minmax(0,1fr));
+  display:grid;grid-template-columns:var(--cols);
+  grid-template-rows:34px repeat(var(--rows),minmax(0,1fr));
+  border:2px solid var(--ink);border-radius:5px;overflow:hidden;
+  position:relative;touch-action:none
+}
+.seq-headers,.seq-row {display:grid;grid-column:1/-1;grid-template-columns:var(--cols)}
+.seq-headers {border-bottom:2px solid var(--ink)}
+.seq-row+.seq-row {border-top:1px solid var(--ink)}
+.seq-corner,.seq-pitch,.seq-head {display:flex;align-items:center;justify-content:center}
+.seq-corner button {font:600 14px/1 system-ui,sans-serif;letter-spacing:-.04em;min-width:44px;height:24px;border:1px solid var(--ink);border-radius:4px}
+.seq[data-solfege=false] .seq-corner button {font-size:11px;min-width:48px;white-space:nowrap}
+.seq-corner button:is(:hover,:active) {color:var(--paper);background:var(--ink)}
+.seq-corner button:focus-visible {outline-offset:1px}
+.seq[data-solfege=true] .seq-pitch {font-size:15px;letter-spacing:-.03em}
+.seq[data-solfege=true] .seq-menu:first-child select {font-size:15px;padding-left:5px;padding-right:20px}
+.seq-head,.seq-slot {border-left:1px solid var(--ink);min-width:0;min-height:0}
+.seq-head:nth-child(4n+2),.seq-slot:nth-child(4n+2) {border-left-width:2px}
+.seq-head button {width:100%;height:100%;font-weight:600;font-size:18px;letter-spacing:-.02em}
+.seq[data-count="16"] .seq-head button {font-size:15px;letter-spacing:-.05em}
+.seq-pitch {font-size:19px;font-weight:500;letter-spacing:-.02em}
+.seq-pitch.tonic {font-weight:750}
+.seq-pad {
+  position:relative;width:100%;height:100%;display:block;
+  cursor:crosshair;touch-action:none;outline:none
+}
+.seq-pad::before {content:'';position:absolute;inset:3px;border-radius:3px}
+.seq[data-count="16"] .seq-pad::before {inset-inline:2px}
+.seq-pad[aria-pressed=true]::before {background:var(--ink)}
+.seq-pad:focus-visible {outline:2px dashed var(--ink);outline-offset:-2px}
+.seq-cursor {
+  position:absolute;inset:-1px 0 -1px -1px;grid-row:2/-1;
+  border-inline:2px solid var(--ink);pointer-events:none
+}
+.seq-cursor.running {border-inline-width:3px}
+.seq[data-solfege=false][data-dense=false] .seq-roll:has(.seq-row:nth-of-type(12)) .seq-pitch {font-size:16px}
+.seq .seq-roll .seq-pitch {white-space:nowrap;min-height:0}
+.seq[data-dense=true] .seq-roll .seq-row .seq-pitch {font-size:clamp(9px,calc(268px / var(--rows)),14px)}
+.seq-offset {font-size:min(1em,11px);letter-spacing:-.04em}
+.seq[data-dense=true] .seq-pad::before {inset-block:1px}
+@media (hover:hover) {
+  .seq-pad[aria-pressed=false]:hover::before {border:2px solid var(--ink)}
+  .seq-pad[aria-pressed=true]:hover::before {box-shadow:inset 0 0 0 2px var(--paper)}
+  .seq-head button:hover {text-decoration:underline}
+  .seq-length button:hover {text-decoration:underline}
+}
