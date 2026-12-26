@@ -99,7 +99,7 @@ impl Editor {
             return None;
         }
         let b = self.place(m);
-        (0..m.spec.params.len()).find(|&i| {
+        (0..crate::look::signs::cell_count(m.spec)).find(|&i| {
             let mut a = b.cell(m.spec, i);
             if m.spec.kind == "sequencer" && i > 0 {
                 a.w += 1;

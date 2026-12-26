@@ -9,7 +9,7 @@ use ferritron::dsp::{
 use std::f32::consts::{PI, TAU};
 /// Prepared audio-thread processing; all storage is allocated by the factory.
 pub trait Dsp: Send {
-    /// Clock/lfo: phase 0..1; sequencer: step 0..7, or -1 before starting.
+    /// Clock/lfo: phase 0..1; sequencer: step 0..15, or -1 before starting.
     /// Filter: modulated cutoff in Hz; vca: modulated gain.
     /// Midi_input: held pitch-class bitset (bit 0 is C); all others: zero.
     fn show(&self) -> f32 {
@@ -23,6 +23,7 @@ pub trait Dsp: Send {
     }
     fn routing(&mut self, _: bool) {}
     fn note(&mut self, _: &Note) {}
+    fn seek(&mut self, _: usize) {}
 }
 
 struct Comb {
@@ -179,7 +180,7 @@ fn blep(t: f32, d: f32) -> f32 {
 }
 
 trait Kernel: Send {
-    /// Clock/lfo: phase 0..1; sequencer: step 0..7, or -1 before starting.
+    /// Clock/lfo: phase 0..1. The sequencer implements Dsp directly.
     /// Filter: modulated cutoff in Hz; vca: modulated gain.
     /// Midi_input: held pitch-class bitset (bit 0 is C); all others: zero.
     fn show(&self) -> f32 {
@@ -271,6 +272,11 @@ impl Kernel for Oscillator {
             (p[1] * exp2(x[0])).min(self.rate * 0.45),
             p[0] as usize,
         ) * p[2];
+        // The private rest input sums all directly connected sequencers.
+        // Keep the oscillator running so that unmuting preserves its phase.
+        if x[1] > 0.5 {
+            y[0] = 0.;
+        }
         y
     }
 }
@@ -437,36 +443,50 @@ impl Kernel for Drive {
     }
 }
 
+#[derive(Default)]
 struct Sequencer {
     gate: bool,
     started: bool,
     step: usize,
 }
 
-impl Kernel for Sequencer {
+// Steps and the bit mask are discrete. Interpolating them would produce
+// unintended intermediate lengths, pitches and rests during a live edit.
+impl Dsp for Sequencer {
     fn show(&self) -> f32 {
         if self.started { self.step as f32 } else { -1. }
     }
     fn reset(&mut self) {
-        self.gate = false;
-        self.started = false;
-        self.step = 0;
+        *self = Self::default();
     }
 
-    fn tick(&mut self, p: &[f32], x: &[f32; 8]) -> [f32; 3] {
-        let mut y = [0.; 3];
-        {
-            let gate = x[0] > 0.5;
+    fn seek(&mut self, step: usize) {
+        self.step = step;
+        self.started = true;
+        // A clock already high on the first sample must not skip this step.
+        self.gate = true;
+    }
+
+    fn process(&mut self, v: &Values, i: &[&[f32]], o: &mut [&mut [f32]]) {
+        let count = (v.get(0) as usize).clamp(1, 16);
+        // Older isolated DSP clients provide only the original nine values.
+        let mask = if v.0.len() > 17 { v.get(17) as u16 } else { 0 };
+        self.step %= count;
+        for k in 0..o[0].len() {
+            let gate = i.first().is_some_and(|clock| clock[k] > 0.5);
             if gate && !self.gate {
                 if self.started {
-                    self.step = (self.step + 1) % (p[0].round() as usize).clamp(1, 8);
+                    self.step = (self.step + 1) % count;
                 }
                 self.started = true;
             }
             self.gate = gate;
-            y[0] = p[1 + self.step] / 12.;
-        };
-        y
+            let rest = mask & (1 << self.step) != 0;
+            o[0][k] = if rest { 0. } else { v.get(1 + self.step) / 12. };
+            if let Some(mute) = o.get_mut(1) {
+                mute[k] = f32::from(rest);
+            }
+        }
     }
 }
 
@@ -747,14 +767,7 @@ impl Synth {
             "vca" => module!(1, Vca { gain: 0. }),
             "mixer" => module!(4, Mixer {}),
             "drive" => module!(2, Drive {}),
-            "sequencer" => module!(
-                9,
-                Sequencer {
-                    gate: false,
-                    step: 0,
-                    started: false,
-                }
-            ),
+            "sequencer" => Box::<Sequencer>::default(),
             "adsr_envelope" => module!(
                 4,
                 AdsrEnvelope {

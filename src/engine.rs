@@ -23,12 +23,14 @@ fn key(value: &impl Hash) -> u64 {
 /// Parameter targets shared with the editing thread as float bit patterns.
 pub struct Values(pub Vec<AtomicU32>);
 
-/// What a module did lately. Written by the audio thread, read by the editor.
+/// Per-module communication between the audio thread and the editor.
 #[derive(Default)]
 pub struct Trace {
     peak: [AtomicU64; 3],
     show: AtomicU32,
     played: AtomicBool,
+    // Editor -> audio thread. Zero means no pending request.
+    seek: AtomicU32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -216,6 +218,25 @@ impl Link {
         self.builds.load(Ordering::Relaxed)
     }
 
+    /// Request a zero-based step (0..16) from the editing thread. The newest
+    /// request wins and wraps to the active length on the next audio slice.
+    pub fn seek(&self, id: &str, step: usize) -> bool {
+        let c = self.control.lock().unwrap();
+        if step >= 16
+            || !c
+                .patch
+                .as_ref()
+                .and_then(|p| p.module(id))
+                .is_some_and(|m| m.spec.kind == "sequencer")
+        {
+            return false;
+        }
+        c.traces[&key(&(id, "sequencer"))]
+            .seek
+            .store(step as u32 + 1, Ordering::Release);
+        true
+    }
+
     pub fn trace(&self, id: &str, kind: &str) -> Option<Arc<Trace>> {
         self.control
             .lock()
@@ -247,6 +268,7 @@ struct ModuleNode {
     dsp: Box<dyn Dsp>,
     values: Arc<Values>,
     trace: Option<Arc<Trace>>,
+    sequencer: bool,
     ins: usize,
     outs: usize,
     right: bool,
@@ -266,10 +288,19 @@ impl Node for ModuleNode {
     }
 
     fn process(&mut self, i: &[&[f32]], o: &mut [&mut [f32]]) {
+        if self.sequencer
+            && let Some(trace) = &self.trace
+        {
+            let request = trace.seek.swap(0, Ordering::Acquire);
+            if request != 0 {
+                self.dsp.seek((request - 1) as usize);
+            }
+        }
         self.dsp.routing(self.right);
         self.dsp.process(&self.values, i, o);
         if let Some(trace) = &self.trace {
-            trace.push(o, self.dsp.show());
+            let visible = if self.sequencer { &o[..1] } else { &o[..] };
+            trace.push(visible, self.dsp.show());
         }
     }
 }
@@ -309,12 +340,16 @@ impl Render {
                 ),
                 values: values[&key].clone(),
                 trace: Some(traces[&key].clone()),
+                sequencer: m.spec.kind == "sequencer",
                 right,
-                ins: m.spec.inputs.len() + if m.spec.kind == "macro" { 8 } else { 0 },
-                outs: if m.spec.kind == "output" {
-                    2
-                } else {
-                    m.spec.outputs.len()
+                ins: match m.spec.kind {
+                    "macro" => 8,
+                    "oscillator" => 2,
+                    _ => m.spec.inputs.len(),
+                },
+                outs: match m.spec.kind {
+                    "output" | "sequencer" => 2,
+                    _ => m.spec.outputs.len(),
                 },
             });
             nodes.push(id);
@@ -329,50 +364,58 @@ impl Render {
             }
         }
         for (c, feedback) in p.cables.iter().zip(p.feedback_cables()) {
-            if feedback {
-                // Separate halves prevent writes overtaking reads in either node order.
-                let ring = Arc::new(std::array::from_fn::<_, { CHUNK * 2 }, _>(|_| {
-                    AtomicU32::new(0)
-                }));
-                for write in [false, true] {
-                    let key = key(&(
-                        "feedback",
-                        c.from.module.as_str(),
-                        c.from.port,
-                        c.to.module.as_str(),
-                        c.to.port,
-                        write,
-                    ));
-                    let id = g.add(ModuleNode {
-                        key,
-                        dsp: Box::new(Feedback {
-                            ring: ring.clone(),
-                            pos: 0,
+            // Only direct pitch cables carry the private rest flag on channel
+            // one. Follow the same feedback delay as pitch, including cycles.
+            let carries_rest = p.module(&c.from.module).unwrap().spec.kind == "sequencer"
+                && p.module(&c.to.module).unwrap().spec.kind == "oscillator";
+            for (from, to) in [(c.from.port, c.to.port), (1, 1)]
+                .into_iter()
+                .take(1 + usize::from(carries_rest))
+            {
+                if feedback {
+                    // Separate halves prevent writes overtaking reads in either node order.
+                    let ring = Arc::new(std::array::from_fn::<_, { CHUNK * 2 }, _>(|_| {
+                        AtomicU32::new(0)
+                    }));
+                    for write in [false, true] {
+                        let key = key(&(
+                            "feedback",
+                            c.from.module.as_str(),
+                            from,
+                            c.to.module.as_str(),
+                            to,
                             write,
-                        }),
-                        values: Arc::new(Values(vec![])),
-                        trace: None,
-                        right: false,
-                        ins: usize::from(write),
-                        outs: usize::from(!write),
-                    });
-                    nodes.push(id);
-                    if write {
-                        g.connect(ids[c.from.module.as_str()], c.from.port, id, 0)
-                            .unwrap();
-                    } else {
-                        g.connect(id, 0, ids[c.to.module.as_str()], c.to.port)
-                            .unwrap();
+                        ));
+                        let id = g.add(ModuleNode {
+                            key,
+                            dsp: Box::new(Feedback {
+                                ring: ring.clone(),
+                                pos: 0,
+                                write,
+                            }),
+                            values: Arc::new(Values(vec![])),
+                            trace: None,
+                            sequencer: false,
+                            right: false,
+                            ins: usize::from(write),
+                            outs: usize::from(!write),
+                        });
+                        nodes.push(id);
+                        if write {
+                            g.connect(ids[c.from.module.as_str()], from, id, 0).unwrap();
+                        } else {
+                            g.connect(id, 0, ids[c.to.module.as_str()], to).unwrap();
+                        }
                     }
+                } else {
+                    g.connect(
+                        ids[c.from.module.as_str()],
+                        from,
+                        ids[c.to.module.as_str()],
+                        to,
+                    )
+                    .unwrap();
                 }
-            } else {
-                g.connect(
-                    ids[c.from.module.as_str()],
-                    c.from.port,
-                    ids[c.to.module.as_str()],
-                    c.to.port,
-                )
-                .unwrap();
             }
         }
         g.prepare(CHUNK).unwrap();

@@ -291,6 +291,134 @@ fn delay_impulse_and_sequencer() {
 }
 
 #[test]
+fn sequencer_preserves_legacy_offsets_and_exact_rest_bits() {
+    let original = Patch::parse(include_str!("../patches/bass.patch")).unwrap();
+    let mut p = original.clone();
+    let v = &p.module("bass_line").unwrap().values;
+    assert_eq!(v.len(), 22);
+    assert_eq!(&v[17..], &[0., 33., 0., 0., 0.]);
+    for (i, value) in [
+        (9, -36.),
+        (16, 38.),
+        (17, 65280.),
+        (18, 59.),
+        (19, 6.),
+        (20, 1.),
+        (21, 1.),
+    ] {
+        p.set_value("bass_line", i, value);
+    }
+    // Notes outside the active range and editor settings do not transpose old patches.
+    assert_eq!(render(&original, 64, 48000), render(&p, 64, 48000));
+    p.set_value("bass_line", 0, 16.);
+    for mask in [0., 1., 32769., 65534., 65535.] {
+        p.set_value("bass_line", 17, mask);
+        let saved = Patch::parse(&p.to_text()).unwrap();
+        assert_eq!(saved.module("bass_line").unwrap().values[17], mask);
+        assert_eq!(saved, p);
+    }
+    let v = &p.module("bass_line").unwrap().values;
+    assert_eq!((v[0], v[9], v[16]), (16., -36., 38.));
+}
+
+#[test]
+fn sequencer_visits_all_sixteen_steps_and_wraps() {
+    let mut values = [0.; 22];
+    values[0] = 16.;
+    values[16] = 38.;
+    let gate = [1., 0.].repeat(17);
+    let cv = dsp("sequencer", &values, &[gate], 34);
+    assert_eq!(&cv[0][..30], &[0.; 30]);
+    assert_eq!(&cv[0][30..], &[38. / 12., 38. / 12., 0., 0.]);
+}
+
+#[test]
+fn sequencer_seek_and_rests_take_effect_without_rebuilding() {
+    fn block(e: &mut Engine, gate: f32) -> ([f32; 64], [f32; 64]) {
+        let (mut l, mut r) = ([0.; 64], [0.; 64]);
+        let data = Block {
+            notes: &[],
+            macros: [gate; 8],
+            left: &mut l,
+            right: &mut r,
+        };
+        #[cfg(feature = "alloc-check")]
+        assert_eq!(ferritron::alloc_check::audio_scope(|| e.process(data)).1, 0);
+        #[cfg(not(feature = "alloc-check"))]
+        e.process(data);
+        assert!(!e.had_nonfinite());
+        (l, r)
+    }
+    let mut p = patch(
+        r#"cables=['m.out -> s.clock','s.pitch_cv -> osc.pitch_cv','base.pitch_cv -> osc.pitch_cv',
+        'osc.out -> out.left','s.pitch_cv -> out.right']
+        [modules.m]
+        type='macro'
+        [modules.s]
+        type='sequencer'
+        steps=16
+        step_16=12
+        rest_mask=32768
+        [modules.base]
+        type='sequencer'
+        [modules.osc]
+        type='oscillator'
+        waveform='sine'
+        [modules.out]
+        type='output'"#,
+    );
+    let link = Arc::new(Link::new());
+    link.open(&p);
+    let builds = link.build_count();
+    let trace = link.trace("s", "sequencer").unwrap();
+    let mut e = Engine::new(link.clone());
+    assert!(!link.seek("osc", 1));
+    assert!(!link.seek("gone", 0));
+    assert!(!link.seek("s", 16));
+    assert!(link.seek("s", 1));
+    assert!(link.seek("s", 15));
+    // Last seek wins even if it coincides with a rising clock edge.
+    assert_eq!(block(&mut e, 1.), ([0.; 64], [0.; 64]));
+    assert_eq!(trace.take().unwrap().show, 15.);
+    assert_eq!(
+        link.trace("base", "sequencer")
+            .unwrap()
+            .take()
+            .unwrap()
+            .show,
+        -1.
+    );
+    p.set_value("s", 17, 0.);
+    link.apply(&p);
+    let (sound, cv) = block(&mut e, 0.);
+    assert!(sound.iter().any(|x| x.abs() > 0.01));
+    assert!(cv.iter().all(|x| (*x - 1.).abs() < 1e-5));
+    // A zero semitone offset is still a sounding note.
+    let (sound, cv) = block(&mut e, 1.);
+    assert!(sound.iter().any(|x| x.abs() > 0.01));
+    assert_eq!(cv, [0.; 64]);
+    assert_eq!(trace.take().unwrap().show, 0.);
+    p.set_value("base", 17, 1.);
+    p.set_value("s", 0, 8.);
+    link.apply(&p);
+    assert!(link.seek("s", 15));
+    assert_eq!(block(&mut e, 0.).0, [0.; 64]);
+    assert_eq!(trace.take().unwrap().show, 7.);
+    assert_eq!(link.build_count(), builds);
+}
+
+#[test]
+fn rest_flag_follows_pitch_across_a_feedback_delay() {
+    let p = patch(
+        "cables=['osc.out -> s.clock','s.pitch_cv -> osc.pitch_cv','osc.out -> out.left']\n[modules.osc]\ntype='oscillator'\n[modules.s]\ntype='sequencer'\nsteps=1\nrest_mask=1\n[modules.out]\ntype='output'",
+    );
+    assert!(p.feedback_cables()[1]);
+    let sound = render(&p, 37, 192);
+    assert!(sound[..64].iter().any(|x| x.abs() > 0.01));
+    assert!(sound[64..].iter().all(|x| *x == 0.));
+}
+
+#[test]
 fn filter_band_rejection() {
     fn energy(mode: f32, f: f32) -> f32 {
         let n = 4096;

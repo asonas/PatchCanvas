@@ -122,6 +122,9 @@ impl Place {
         )
     }
     pub fn cell(&self, spec: &ModuleSpec, i: usize) -> Area {
+        if i >= signs::cell_count(spec) {
+            return Area::default();
+        }
         if spec.kind == "sequencer" {
             let icons = self.icons();
             let x0 = self.x + 3;
@@ -511,7 +514,8 @@ impl Painter<'_> {
                     .values
                     .get(i + 1)
                     .copied()
-                    .unwrap_or(spec.params[i + 1].default) as f64
+                    .unwrap_or(spec.params[i + 1].default)
+                    .min(36.) as f64
                     / 36.0;
                 let q = (v.abs() * (a.h as f64 / 2.0 - 0.5)).round_ties_even() as i32;
                 let c = if (i as f32) < steps {

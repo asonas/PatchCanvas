@@ -50,6 +50,42 @@ pub enum ParamKind {
     },
     Choice(&'static [&'static str]),
 }
+const fn integer(
+    key: &'static str,
+    name: &'static str,
+    min: f32,
+    max: f32,
+    default: f32,
+) -> ParamSpec {
+    ParamSpec {
+        key,
+        name,
+        kind: ParamKind::Number {
+            min,
+            max,
+            unit: "",
+            log: false,
+            step: 1.0,
+        },
+        default,
+    }
+}
+
+const fn step(key: &'static str, name: &'static str) -> ParamSpec {
+    ParamSpec {
+        key,
+        name,
+        kind: ParamKind::Number {
+            min: -36.,
+            max: 38.,
+            unit: "st",
+            log: false,
+            step: 1.0,
+        },
+        default: 0.,
+    }
+}
+
 pub static CATALOGUE: &[ModuleSpec] = &[
     ModuleSpec {
         kind: "oscillator",
@@ -293,118 +329,32 @@ pub static CATALOGUE: &[ModuleSpec] = &[
         title: "SEQUENCER",
         group: Group::Control,
         help: Text {
-            en: "Advances one step at each rising clock edge. Step values are semitones.",
-            ja: "clock の立ち上がりごとに次の段へ進みます。各段の値は半音単位です。",
+            en: "Advances on each rising clock edge. Steps hold semitone offsets. Rests mute directly connected oscillators.",
+            ja: "clock の立ち上がりごとに次の段へ進みます。各段の値は半音単位です。休符では直結した発振器が無音になります。",
         },
         params: &[
-            ParamSpec {
-                key: "steps",
-                name: "Steps",
-                kind: ParamKind::Number {
-                    min: 1.0,
-                    max: 8.0,
-                    unit: "",
-                    log: false,
-                    step: 1.0,
-                },
-                default: 8.0,
-            },
-            ParamSpec {
-                key: "step_1",
-                name: "Step 1",
-                kind: ParamKind::Number {
-                    min: -36.0,
-                    max: 36.0,
-                    unit: "st",
-                    log: false,
-                    step: 1.0,
-                },
-                default: 0.0,
-            },
-            ParamSpec {
-                key: "step_2",
-                name: "Step 2",
-                kind: ParamKind::Number {
-                    min: -36.0,
-                    max: 36.0,
-                    unit: "st",
-                    log: false,
-                    step: 1.0,
-                },
-                default: 0.0,
-            },
-            ParamSpec {
-                key: "step_3",
-                name: "Step 3",
-                kind: ParamKind::Number {
-                    min: -36.0,
-                    max: 36.0,
-                    unit: "st",
-                    log: false,
-                    step: 1.0,
-                },
-                default: 0.0,
-            },
-            ParamSpec {
-                key: "step_4",
-                name: "Step 4",
-                kind: ParamKind::Number {
-                    min: -36.0,
-                    max: 36.0,
-                    unit: "st",
-                    log: false,
-                    step: 1.0,
-                },
-                default: 0.0,
-            },
-            ParamSpec {
-                key: "step_5",
-                name: "Step 5",
-                kind: ParamKind::Number {
-                    min: -36.0,
-                    max: 36.0,
-                    unit: "st",
-                    log: false,
-                    step: 1.0,
-                },
-                default: 0.0,
-            },
-            ParamSpec {
-                key: "step_6",
-                name: "Step 6",
-                kind: ParamKind::Number {
-                    min: -36.0,
-                    max: 36.0,
-                    unit: "st",
-                    log: false,
-                    step: 1.0,
-                },
-                default: 0.0,
-            },
-            ParamSpec {
-                key: "step_7",
-                name: "Step 7",
-                kind: ParamKind::Number {
-                    min: -36.0,
-                    max: 36.0,
-                    unit: "st",
-                    log: false,
-                    step: 1.0,
-                },
-                default: 0.0,
-            },
-            ParamSpec {
-                key: "step_8",
-                name: "Step 8",
-                kind: ParamKind::Number {
-                    min: -36.0,
-                    max: 36.0,
-                    unit: "st",
-                    log: false,
-                    step: 1.0,
-                },
-                default: 0.0,
-            },
+            integer("steps", "Steps", 1., 16., 8.),
+            step("step_1", "Step 1"),
+            step("step_2", "Step 2"),
+            step("step_3", "Step 3"),
+            step("step_4", "Step 4"),
+            step("step_5", "Step 5"),
+            step("step_6", "Step 6"),
+            step("step_7", "Step 7"),
+            step("step_8", "Step 8"),
+            step("step_9", "Step 9"),
+            step("step_10", "Step 10"),
+            step("step_11", "Step 11"),
+            step("step_12", "Step 12"),
+            step("step_13", "Step 13"),
+            step("step_14", "Step 14"),
+            step("step_15", "Step 15"),
+            step("step_16", "Step 16"),
+            integer("rest_mask", "Rest mask", 0., 65535., 0.),
+            integer("root_note", "Root note", 12., 59., 33.),
+            integer("scale_mode", "Scale mode", 0., 6., 0.),
+            integer("solfege", "Solfege", 0., 1., 0.),
+            integer("tail_initialized", "Tail initialized", 0., 1., 0.),
         ],
         inputs: &[PortSpec {
             signal: Signal::Gate,
@@ -1084,12 +1034,12 @@ impl ParamSpec {
             ParamKind::Choice(c) => v.round().clamp(0.0, (c.len() - 1) as f32),
             ParamKind::Number { min, max, step, .. } => {
                 let v = v.clamp(min, max);
-                let v = if step > 0.0 {
-                    min + ((v - min) / step).round() * step
+                if step > 0.0 {
+                    // Keep discrete values exact, including every bit of a 16-bit rest mask.
+                    (min + ((v - min) / step).round() * step).clamp(min, max)
                 } else {
-                    v
-                };
-                rounded(v).clamp(min, max)
+                    rounded(v).clamp(min, max)
+                }
             }
         }
     }

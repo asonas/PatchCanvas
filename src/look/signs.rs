@@ -20,9 +20,19 @@ pub struct Cell {
     pub selected: usize,
     pub both: bool,
 }
+/// The legacy tile only draws the length and the first eight steps.
+pub(crate) fn cell_count(spec: &ModuleSpec) -> usize {
+    if spec.kind == "sequencer" {
+        9
+    } else {
+        spec.params.len()
+    }
+}
+
 pub fn cells(spec: &ModuleSpec, values: &[f32]) -> Vec<Cell> {
     spec.params
         .iter()
+        .take(cell_count(spec))
         .enumerate()
         .map(|(i, param)| {
             let value = values.get(i).copied().unwrap_or(param.default);
