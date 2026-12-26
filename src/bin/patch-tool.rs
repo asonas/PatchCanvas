@@ -282,76 +282,110 @@ fn run() -> Result<(), String> {
 }
 
 fn icon(size: u32) -> Result<ferritron::gpu_view::fng::RgbaImage, String> {
-    use patch_canvas::look::{badge::badge, palette::DAY};
-    if size == 0 || !size.is_multiple_of(64) {
-        return Err("icon size must be a positive multiple of 64".into());
+    use ferritron::gpu_view::fng::{
+        Color, CpuRenderer, FillRule, MAX_SIDE, Path, Point, Scene, Stroke,
+    };
+
+    if size == 0 || !(matches!(size, 16 | 32) || size.is_multiple_of(64)) {
+        return Err("icon size must be 16, 32 or a positive multiple of 64".into());
     }
-    let len = (size as usize)
-        .checked_mul(size as usize)
-        .and_then(|n| n.checked_mul(4))
-        .ok_or("icon is too large")?;
-    let mut data = Vec::new();
-    data.try_reserve_exact(len).map_err(|e| e.to_string())?;
-    let b = badge();
-    let k = size / 64;
-    for y in 0..size {
-        for x in 0..size {
-            let c = DAY[b.dots[((y / k) * 64 + x / k) as usize] as usize];
-            let mut inside = 0;
-            for sy in 0..8 {
-                for sx in 0..8 {
-                    let px = (x as f64 + (sx as f64 + 0.5) / 8.) / k as f64;
-                    let py = (y as f64 + (sy as f64 + 0.5) / 8.) / k as f64;
-                    let dx = (17.7 - px).max(px - 46.3).max(0.);
-                    let dy = (17.7 - py).max(py - 46.3).max(0.);
-                    if (6. ..58.).contains(&px) && (6. ..58.).contains(&py) && dx.hypot(dy) <= 11.7
-                    {
-                        inside += 1;
-                    }
-                }
+    if size > MAX_SIDE {
+        return Err("icon is too large".into());
+    }
+
+    // Draw directly at the requested resolution, in a 64-unit design space.
+    let ink = Color::hex(0x1e293b);
+    let paper = Color::hex(0xf1f5f9);
+    let mut scene = Scene::new();
+    let p = Point::new;
+    let mut tile = Path::new();
+    tile.move_to(p(25., 6.))
+        .line_to(p(39., 6.))
+        .cubic_to(p(53.2, 6.), p(58., 10.8), p(58., 25.))
+        .line_to(p(58., 39.))
+        .cubic_to(p(58., 53.2), p(53.2, 58.), p(39., 58.))
+        .line_to(p(25., 58.))
+        .cubic_to(p(10.8, 58.), p(6., 53.2), p(6., 39.))
+        .line_to(p(6., 25.))
+        .cubic_to(p(6., 10.8), p(10.8, 6.), p(25., 6.))
+        .close();
+    scene.fill_path(&tile, FillRule::NonZero, ink);
+    scene.push_clip_path(&tile, FillRule::NonZero);
+
+    // The low-pass response and its cutoff handle share the same curve.
+    let response = |x: f32| 19. + 27. / (1. + (-(x - 34.) / 4.1).exp());
+    let mut line = Path::new();
+    line.move_to(p(0., response(0.)));
+    for i in 1..=128 {
+        let x = i as f32 / 2.;
+        line.line_to(p(x, response(x)));
+    }
+
+    // Open up the halftone at Finder sizes and leave a clear gutter under the line.
+    let spacing = match size {
+        16 | 32 => 6.,
+        64 => 4.,
+        _ => 3.,
+    };
+    for col in 0..=(64.0_f32 / spacing) as u32 {
+        let x = col as f32 * spacing;
+        let edge = response(x);
+        for row in 0..=(64.0_f32 / spacing) as u32 {
+            let y = 2. + row as f32 * spacing;
+            let depth = y - edge;
+            if depth > 2.9 {
+                let radius = spacing * (0.18 + 0.29 * (depth / 23.).min(1.));
+                scene.fill_circle(p(x, y), radius, paper);
             }
-            data.extend_from_slice(&[
-                c[0],
-                c[1],
-                c[2],
-                (inside as f64 * 255. / 64.).round_ties_even() as u8,
-            ]);
         }
     }
-    Ok(ferritron::gpu_view::fng::RgbaImage {
-        width: size,
-        height: size,
-        data,
-    })
+    let width = if size <= 32 { 3.5 } else { 2.38 };
+    scene.stroke_path(&line, &Stroke::width(width), paper);
+    let cutoff = p(30., response(30.));
+    scene.fill_circle(cutoff, 6.5, ink);
+    scene.fill_circle(cutoff, 5.6, paper);
+    scene.fill_circle(cutoff, 2.75, ink);
+    scene.pop_clip();
+    Ok(CpuRenderer::new().render(&scene, (size, size), size as f32 / 64.))
 }
 
 #[cfg(test)]
 mod icon_tests {
     use super::icon;
+
     #[test]
-    fn sizes_dots_and_smooth_alpha() {
-        assert!(icon(0).is_err());
-        assert!(icon(32).is_err());
-        assert!(icon(65).is_err());
-        let small = icon(64).unwrap();
-        let large = icon(128).unwrap();
-        assert_eq!(small.pixel(0, 0)[3], 0);
-        assert_eq!(small.pixel(6, 6)[3], 0);
-        assert_eq!(small.pixel(32, 6)[3], 255);
-        assert!(
-            small
-                .data
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|p| p[3] > 0 && p[3] < 255)
-        );
-        for y in 0..128 {
-            for x in 0..128 {
-                assert_eq!(large.pixel(x, y)[..3], small.pixel(x / 2, y / 2)[..3]);
-                assert_eq!(large.pixel(x, y)[3], large.pixel(127 - x, y)[3]);
-                assert_eq!(large.pixel(x, y)[3], large.pixel(x, 127 - y)[3]);
-            }
+    fn rejects_unsupported_sizes_before_rendering() {
+        for size in [0, 15, 48, 65, u32::MAX - 63] {
+            assert!(icon(size).is_err());
+        }
+    }
+
+    #[test]
+    fn mac_icon_sizes_keep_the_filter_handle_and_halftone() {
+        for size in [16, 32, 64, 128, 256, 512, 1024] {
+            let image = icon(size).unwrap();
+            assert_eq!((image.width, image.height), (size, size));
+            assert_eq!(image.pixel(0, 0)[3], 0);
+            assert_eq!(image.pixel(size - 1, size - 1)[3], 0);
+            assert!(
+                image
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| (1..255).contains(&p[3]))
+            );
+            let sample = |x, y| image.pixel(x * size / 64, y * size / 64);
+            assert_eq!(sample(32, 12), [30, 41, 59, 255]);
+            assert!(sample(30, 26)[0] < 100, "{size}px cutoff center");
+            assert!(sample(30, 22)[0] > 150, "{size}px cutoff ring");
+            // The passband is stippled, the area above the curve stays solid.
+            let bright = |left: u32, top: u32| {
+                (top..top + size / 4)
+                    .any(|y| (left..left + size / 4).any(|x| image.pixel(x, y)[0] > 100))
+            };
+            assert!(bright(size / 4, size * 9 / 16), "{size}px halftone");
+            assert!(!bright(size * 5 / 8, size / 4), "{size}px background");
         }
     }
 }

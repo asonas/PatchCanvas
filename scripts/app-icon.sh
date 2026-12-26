@@ -12,6 +12,9 @@ tmp=$(mktemp -d)
 trap 'command rm -rf "$tmp"' EXIT
 icons=$tmp/AppIcon.iconset
 mkdir -p "$icons" "$app/Contents/Resources"
+"$tool" icon "$icons/icon_16x16.png" 16
+"$tool" icon "$icons/icon_16x16@2x.png" 32
+"$tool" icon "$icons/icon_32x32.png" 32
 "$tool" icon "$icons/icon_32x32@2x.png" 64
 "$tool" icon "$icons/icon_128x128.png" 128
 "$tool" icon "$icons/icon_128x128@2x.png" 256
@@ -23,3 +26,4 @@ iconutil -c icns "$icons" -o "$app/Contents/Resources/AppIcon.icns"
 plutil -replace CFBundleIconFile -string AppIcon "$app/Contents/Info.plist"
 codesign --force --sign - --preserve-metadata=identifier,entitlements,flags,runtime "$app"
 codesign --verify --deep --strict "$app"
+touch "$app"
