@@ -4,6 +4,7 @@ use ferritron::testing::Harness;
 mod behavior;
 mod dots;
 mod files;
+mod presets;
 mod render;
 mod shots;
 
@@ -22,7 +23,7 @@ impl Rig {
             .store(true, std::sync::atomic::Ordering::Relaxed);
         let mut ui = Ui::for_tests::<PatchCanvas>(1280.0, 780.0);
         ui.attach_instance_for_tests(h.instance().clone());
-        let e = Editor::new(&ui);
+        let e = Editor::with_theme(&ui, false);
         let mut rig = Self { _h: h, ui, e, s };
         rig.draw();
         rig

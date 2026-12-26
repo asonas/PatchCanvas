@@ -33,6 +33,7 @@ mod paint;
 mod tests;
 
 const SCROLL_POINTS: f32 = if cfg!(target_os = "macos") { 5.0 } else { 20.0 };
+const MIN_ZOOM: f32 = 0.25;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Socket {
@@ -44,6 +45,8 @@ struct Socket {
 enum Action {
     New,
     Open,
+    Drawer,
+    Preset(usize),
     Save(bool),
     Undo,
     Redo,
@@ -62,6 +65,13 @@ enum Action {
     Theme,
     Help,
     Dismiss,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Confirm {
+    New,
+    Open,
+    Preset(usize),
 }
 
 struct Hit {
@@ -134,7 +144,7 @@ pub struct Editor {
     hits: Vec<Hit>,
     gesture_before: Option<Arc<Patch>>,
     notice: Option<Notice>,
-    confirm: Option<(bool, u64)>,
+    confirm: Option<(Confirm, u64)>,
     kept_disk: Option<u64>,
     request: Option<(FileRequest, bool, u64)>,
     run: bool,
@@ -148,6 +158,7 @@ pub struct Editor {
     floor: Floor,
     night: bool,
     sheet: bool,
+    drawer: bool,
     choices: Option<(String, usize)>,
     dismissed: Option<Notice>,
     changed: bool,
@@ -176,13 +187,19 @@ impl Editor {
         }
     }
 
-    fn canvas(ui: &Ui) -> Rect {
+    fn canvas(&self, ui: &Ui) -> Rect {
         let g = Grid::of(ui);
+        let top = TOP
+            + if self.drawer {
+                crate::look::paint::DRAWER
+            } else {
+                0
+            };
         Rect::new(
             LEFT as f32,
-            TOP as f32,
+            top as f32,
             (g.w - LEFT).max(1) as f32,
-            (g.h - TOP - BOTTOM).max(1) as f32,
+            (g.h - top - BOTTOM).max(1) as f32,
         )
     }
 
@@ -196,11 +213,16 @@ impl Editor {
     }
 
     fn fit(&mut self, patch: &Patch, ui: &Ui, initial: bool) {
-        let c = Self::canvas(ui);
+        let c = self.canvas(ui);
         if let Some([x, y, w, h]) = layout::bounds(patch) {
-            self.zoom = ((c.w - 24.0) / w)
-                .min((c.h - 24.0) / h)
-                .clamp(if initial { 0.4 } else { 0.25 }, 1.0);
+            self.zoom = ((c.w - 24.0) / w).min((c.h - 24.0) / h).clamp(
+                if initial && !self.drawer {
+                    0.4
+                } else {
+                    MIN_ZOOM
+                },
+                1.0,
+            );
             self.pan = Point::new(
                 c.center().x - (x + w / 2.0) * self.zoom,
                 c.center().y - (y + h / 2.0) * self.zoom,
@@ -212,9 +234,29 @@ impl Editor {
         self.fitted = true;
     }
 
+    fn toggle_drawer(&mut self, ui: &Ui) {
+        let patch = self.snapshot.as_ref().map(|s| s.patch.clone());
+        let (zoom, pan, fitted) = (self.zoom, self.pan, self.fitted);
+        let at_fit = patch.as_ref().is_some_and(|p| {
+            let same = [false, true].into_iter().any(|initial| {
+                self.fit(p, ui, initial);
+                (self.zoom - zoom).abs() < 0.0001 && (self.pan - pan).length() < 0.01
+            });
+            self.zoom = zoom;
+            self.pan = pan;
+            self.fitted = fitted;
+            same
+        });
+        self.drawer = !self.drawer;
+        if at_fit && let Some(p) = patch {
+            self.fit(&p, ui, false);
+        }
+        self.changed = true;
+    }
+
     fn zoom_at(&mut self, at: Point, zoom: f32) {
         let p = self.world(at);
-        self.zoom = zoom.clamp(0.25, 3.0);
+        self.zoom = zoom.clamp(MIN_ZOOM, 3.0);
         self.pan = at - p * self.zoom;
     }
 
@@ -357,6 +399,7 @@ impl Editor {
             floor: Floor::default(),
             night,
             sheet: false,
+            drawer: false,
             choices: None,
             dismissed: None,
             changed: true,
@@ -372,7 +415,16 @@ impl Editor {
 
 impl DotEditor for Editor {
     fn new(ui: &Ui) -> Self {
-        Self::with_theme(ui, Self::load_theme(ui))
+        let mut e = Self::with_theme(ui, Self::load_theme(ui));
+        if e.snapshot
+            .as_ref()
+            .is_some_and(|s| !s.dirty && s.preset.is_some())
+        {
+            e.drawer = true;
+            let p = e.snapshot.as_ref().unwrap().patch.clone();
+            e.fit(&p, ui, true);
+        }
+        e
     }
 
     fn palette(&self) -> &'static Palette {
@@ -430,7 +482,10 @@ impl DotEditor for Editor {
             || (m.ctrl && matches!(key, Key::Character('Z' | 'D' | 'A' | '0')))
             || (self.standalone() && m.ctrl && matches!(key, Key::Character('S' | 'O')))
             || (self.standalone() && !m.ctrl && !m.alt && key == Key::Space)
-            || (self.standalone() && !m.ctrl && !m.alt && matches!(key, Key::Character('F' | 'L')))
+            || (self.standalone()
+                && !m.ctrl
+                && !m.alt
+                && matches!(key, Key::Character('F' | 'L' | 'P')))
     }
 
     fn next_frame(&self) -> Option<Duration> {

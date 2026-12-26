@@ -95,19 +95,25 @@ impl Editor {
         ));
     }
 
-    pub(super) fn destructive(&mut self, open: bool, ui: &Ui) {
+    pub(super) fn destructive(&mut self, target: Confirm, ui: &Ui) {
         let Some(s) = self.shared.clone() else {
             return;
         };
         let snap = s.document.snapshot();
-        if snap.dirty && self.confirm != Some((open, snap.revision)) {
-            self.confirm = Some((open, snap.revision));
+        if snap.dirty && self.confirm != Some((target, snap.revision)) {
+            self.confirm = Some((target, snap.revision));
             return;
         }
         self.confirm = None;
         self.notice = None;
-        if open {
+        if target == Confirm::Open {
             self.file(false, false, ui);
+        } else if let Confirm::Preset(index) = target {
+            s.document.preset(index);
+            self.selected.clear();
+            self.cable = None;
+            self.last_selected = None;
+            self.fit(&s.document.snapshot().patch, ui, false);
         } else {
             let patch = Patch {
                 name: "untitled".into(),

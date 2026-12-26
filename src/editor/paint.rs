@@ -77,14 +77,19 @@ impl Editor {
                 );
             }
         }
-        let hot_socket = self.port_hit(patch, self.pointer, self.port_radius(), None);
+        let in_canvas = self.canvas(ui).contains(self.pointer);
+        let hot_socket = in_canvas
+            .then(|| self.port_hit(patch, self.pointer, self.port_radius(), None))
+            .flatten();
         let dragged = if let Some(Drag::Cable { fixed, .. }) = &self.drag {
             Some(fixed)
         } else {
             None
         };
         let target = dragged.and_then(|fixed| self.target(patch, fixed));
-        let hot_module = self.body_hit(patch, self.pointer, false);
+        let hot_module = in_canvas
+            .then(|| self.body_hit(patch, self.pointer, false))
+            .flatten();
         for m in self.ordered(patch) {
             let b = self.place(m);
             let used = |output| {
@@ -141,7 +146,7 @@ impl Editor {
             if let Some(m) = patch.module(id) {
                 let b = self.place(m);
                 if self.last_selected.as_ref() == Some(id) {
-                    let buttons = fit_actions(b.actions(), rect(b.selection()), Self::canvas(ui));
+                    let buttons = fit_actions(b.actions(), rect(b.selection()), self.canvas(ui));
                     p.chosen(b, buttons);
                     let Some([copy, bin]) = buttons else {
                         continue;
@@ -167,7 +172,7 @@ impl Editor {
                 .dots
                 .iter()
                 .copied()
-                .filter(|&(x, y)| Self::canvas(ui).contains(Point::new(x as f32, y as f32)))
+                .filter(|&(x, y)| self.canvas(ui).contains(Point::new(x as f32, y as f32)))
                 .collect();
             if !visible.is_empty() {
                 let (x, y) = if visible.len() == r.dots.len() {
@@ -177,8 +182,8 @@ impl Editor {
                 };
                 let a = fit_actions(
                     [area(x - 9, y - 22, 19, 18)],
-                    Self::canvas(ui),
-                    Self::canvas(ui),
+                    self.canvas(ui),
+                    self.canvas(ui),
                 )
                 .unwrap()[0];
                 p.button("plug", a, Press::Rest, ICON);
@@ -233,7 +238,7 @@ impl Editor {
             _ => {}
         }
         if patch.modules.is_empty() {
-            p.empty();
+            p.empty_below(self.canvas(ui).y as i32);
         }
         let shelf = p.shelf(None);
         let hot_shelf = shelf
@@ -249,6 +254,39 @@ impl Editor {
                 action: Action::Add(kind),
             });
         }
+        let bin = self.confirm.and_then(|(target, _)| {
+            if let Confirm::Preset(i) = target {
+                Some(i)
+            } else {
+                None
+            }
+        });
+        let hot_preset = self
+            .drawer
+            .then(|| {
+                (0..11).find(|&i| {
+                    crate::look::paint::drawer_cell(p.screen.w, i)
+                        .contains(self.pointer.x as f64, self.pointer.y as f64)
+                })
+            })
+            .flatten();
+        if self.drawer {
+            let bounce = if self.run {
+                ((meter_unit(self.bars[0].max(self.bars[1])) - 0.5) * 2.5).clamp(0., 1.)
+            } else {
+                0.
+            };
+            for (i, a) in p
+                .drawer(hot_preset, snap.preset, bounce, bin)
+                .into_iter()
+                .enumerate()
+            {
+                self.hits.push(Hit {
+                    rect: rect(a),
+                    action: Action::Preset(i),
+                });
+            }
+        }
         let filename = snap
             .file
             .as_ref()
@@ -260,6 +298,7 @@ impl Editor {
             level: self.bars.map(meter_unit),
             peaks: self.run.then(|| self.peaks.map(meter_unit)),
             dirty: snap.dirty,
+            drawer: self.drawer,
             fresh: self.fresh.is_some(),
             disk: snap.disk_changed
                 && snap
@@ -291,6 +330,16 @@ impl Editor {
             });
         }
         let mut status = self.status(patch, ui);
+        if self.typing.is_none()
+            && let Some(i) = hot_preset.or(bin)
+        {
+            let name = crate::presets::PRESETS[i].name;
+            status = (
+                if bin == Some(i) { "bin" } else { "drawer" }.into(),
+                Self::message(ui, name.en, name.ja).into(),
+                String::new(),
+            );
+        }
         for &(k, a) in &header {
             if self.typing.is_none() && a.contains(self.pointer.x as f64, self.pointer.y as f64) {
                 status = (
@@ -382,7 +431,10 @@ impl Editor {
         } else if let Some(Drag::Value { id, param, .. }) = &self.drag {
             Some((id.clone(), *param))
         } else {
-            self.body_hit(patch, self.pointer, false)
+            self.canvas(ui)
+                .contains(self.pointer)
+                .then(|| self.body_hit(patch, self.pointer, false))
+                .flatten()
                 .and_then(|m| self.param_hit(m, self.pointer).map(|i| (m.id.clone(), i)))
         };
         if let Some((id, i)) = value

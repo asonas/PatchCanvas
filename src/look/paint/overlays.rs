@@ -125,8 +125,11 @@ impl Painter<'_> {
         area(x, y, w, h)
     }
     pub fn empty(&mut self) {
+        self.empty_below(TOP);
+    }
+    pub fn empty_below(&mut self, top: i32) {
         let cx = LEFT + (self.screen.w - LEFT).div_euclid(2);
-        let cy = TOP + (self.screen.h - TOP - BOTTOM).div_euclid(2);
+        let cy = top + (self.screen.h - top - BOTTOM).div_euclid(2);
         let a = area(cx - 36, cy - 21, 72, 42);
         self.border(a, false, QUIET);
         self.screen.centred("hand", a, QUIET, QUIET);
@@ -171,6 +174,7 @@ impl Painter<'_> {
                 vec!["command", "S", "save"],
                 vec!["shift", "command", "S", "save_as"],
                 vec!["command", "O", "open"],
+                vec!["P", "drawer"],
             ],
         ];
         if !standalone {
@@ -178,7 +182,15 @@ impl Painter<'_> {
                 col.retain(|r| {
                     !matches!(
                         r.last(),
-                        Some(&"play" | &"fit" | &"arrange" | &"save" | &"save_as" | &"open")
+                        Some(
+                            &"play"
+                                | &"fit"
+                                | &"arrange"
+                                | &"save"
+                                | &"save_as"
+                                | &"open"
+                                | &"drawer"
+                        )
                     )
                 });
             }

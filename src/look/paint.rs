@@ -14,6 +14,16 @@ mod overlays;
 pub use chrome::{Footer, Header, HeaderKey};
 
 pub const TOP: i32 = 24;
+pub const DRAWER: i32 = 48;
+pub fn drawer_cell(w: i32, i: usize) -> Area {
+    let pitch = 52.min((w - LEFT - 12).div_euclid(11));
+    area(
+        LEFT + 4 + i as i32 * pitch + if i >= 5 { 6 } else { 0 },
+        TOP + 1,
+        pitch - 3,
+        DRAWER - 5,
+    )
+}
 pub const LEFT: i32 = 60;
 pub const BOTTOM: i32 = 32;
 pub const TILE: i32 = 72;

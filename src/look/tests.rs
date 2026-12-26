@@ -9,10 +9,33 @@ use crate::catalogue::{self, CATALOGUE, Signal};
 use std::f64::consts::TAU;
 use std::io::Write;
 
-const NAMES: [&str; 22] = [
-    "run", "busy", "near", "far", "choice", "typing", "rename", "mistake", "disk", "discard",
-    "reloaded", "help", "keys", "japanese", "small", "all", "wire", "place", "lasso", "empty",
-    "sheet", "badge",
+const NAMES: [&str; 26] = [
+    "run",
+    "busy",
+    "near",
+    "far",
+    "choice",
+    "typing",
+    "rename",
+    "mistake",
+    "disk",
+    "discard",
+    "reloaded",
+    "help",
+    "keys",
+    "japanese",
+    "small",
+    "all",
+    "wire",
+    "place",
+    "lasso",
+    "empty",
+    "sheet",
+    "badge",
+    "drawer",
+    "drawer_small",
+    "drawer_bin",
+    "toys",
 ];
 type Wire = (&'static str, usize, &'static str, usize);
 struct Patch {
@@ -194,8 +217,22 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
     if name == "sheet" {
         return contact_sheet();
     }
+    if name == "toys" {
+        let mut s = Screen::new(640, 260);
+        s.dots.fill(PANEL);
+        for i in 0..11 {
+            let x = 30 + i as i32 * 57;
+            for (y, unit) in [(74, 24.), (130, 15.), (176, 12.), (210, 10.)] {
+                super::toys::toy(i).draw(&mut s, x as f64, y as f64, unit, -0.5, 0.46);
+            }
+            super::toys::toy(i).draw(&mut s, x as f64, 250., 15., 0., 0.46);
+        }
+        return s;
+    }
+    let drawer = name.starts_with("drawer");
+    let top = TOP + if drawer { DRAWER } else { 0 };
     let (w, h) = match name {
-        "small" | "keys" => (450, 280),
+        "small" | "keys" | "drawer_small" => (450, 280),
         "all" => (640, 460),
         _ => (640, 390),
     };
@@ -206,7 +243,7 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
         "far" => 0.42,
         "near" => 2.0,
         "small" => 0.75,
-        "keys" => 0.65,
+        "keys" | "drawer_small" => 0.65,
         _ => 1.0,
     };
     let mut p = Painter {
@@ -217,7 +254,7 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
     let tall = data.grid.iter().map(|c| c.len() as i32).max().unwrap_or(1) * (TALL + 24) - 24;
     let wide = (data.grid.len() as i32 - 1).max(0) * 104 + TILE;
     let mut ox = LEFT as f64 + (w as f64 - LEFT as f64 - wide as f64 * z) / 2.0;
-    let mut oy = TOP as f64 + (h as f64 - TOP as f64 - BOTTOM as f64 - tall as f64 * z) / 2.0;
+    let mut oy = top as f64 + (h as f64 - top as f64 - BOTTOM as f64 - tall as f64 * z) / 2.0;
     if name == "near" {
         ox = LEFT as f64 - 40.0 - 104.0 * z * 0.72;
         oy = TOP as f64 - 18.0;
@@ -399,10 +436,19 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
         "echo_pluck"
     };
     p.shelf(if name == "run" { Some("reverb") } else { None });
+    if drawer {
+        p.drawer(
+            (name == "drawer").then_some(4),
+            Some(5),
+            echo(t),
+            (name == "drawer_bin").then_some(0),
+        );
+    }
     p.header(&Header {
         name: title,
         level: [echo(t).powf(0.4) * 0.9, echo(t - 0.01).powf(0.4) * 0.86],
-        dirty: matches!(name, "run" | "disk" | "discard"),
+        dirty: matches!(name, "run" | "disk" | "discard" | "drawer_bin"),
+        drawer,
         disk: name == "disk",
         fresh: name == "reloaded",
         run: name != "help",
@@ -422,6 +468,8 @@ fn scene(name: &str, t: f64, cache: &mut Floor) -> Screen {
         "rename" => (Some("pencil"), "low_pass", ""),
         "japanese" => (Some("pencil"), "低い音", ""),
         "empty" => (Some("open"), "open", ""),
+        "drawer" => (Some("drawer"), "song", ""),
+        "drawer_bin" => (Some("bin"), "bass", ""),
         _ => (None, "", ""),
     };
     p.footer(&Footer {
@@ -542,7 +590,7 @@ fn golden_pictures() {
             }
         )
         .unwrap();
-        if count > 20 {
+        if count > 0 {
             failures.push((name, count));
         }
     }

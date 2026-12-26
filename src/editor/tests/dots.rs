@@ -436,7 +436,7 @@ fn fit_padding_resize_and_overlap_order() {
     r.draw();
     let patch = r.s.document.snapshot().patch;
     let [x, y, w, h] = layout::bounds(&patch).unwrap();
-    let c = Editor::canvas(&r.ui);
+    let c = r.e.canvas(&r.ui);
     assert!((0.4..=1.0).contains(&r.e.zoom));
     assert!(r.e.screen(Point::new(x, y)).x >= c.x + 11.99);
     assert!(r.e.screen(Point::new(x + w, y + h)).x <= c.right() - 11.99);
@@ -575,7 +575,7 @@ fn layout_keys_belong_to_the_host_and_play_names_follow_state() {
     for standalone in [false, true] {
         r.s.standalone
             .store(standalone, std::sync::atomic::Ordering::Relaxed);
-        for c in ['F', 'L'] {
+        for c in ['F', 'L', 'P'] {
             assert_eq!(
                 r.e.wants_key(Key::Character(c), Modifiers::default()),
                 standalone

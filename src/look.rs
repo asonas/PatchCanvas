@@ -8,6 +8,7 @@ pub mod palette;
 pub mod screen;
 pub mod signs;
 pub mod solids;
+pub mod toys;
 pub mod view;
 
 #[cfg(test)]

@@ -27,6 +27,21 @@ fn png_scenarios() {
         let mut r = Rig::new();
         r.e.night = night;
         shot(&mut r, &dir, "initial");
+        r.e.toggle_drawer(&r.ui);
+        r.draw();
+        let song = r.action(|a| matches!(a, Action::Preset(4)));
+        r.click(song, Modifiers::default());
+        shot(&mut r, &dir, "presets");
+        r.s.document.edit(|p| p.name = "edited song".into());
+        r.draw();
+        let bass = r.action(|a| matches!(a, Action::Preset(0)));
+        r.click(bass, Modifiers::default());
+        shot(&mut r, &dir, "presets-bin");
+        r.key(Key::Escape, Modifiers::default());
+        r.e.toggle_drawer(&r.ui);
+        r.s.document.preset(5);
+        r.e.fitted = false;
+        r.draw();
         r.e.fresh = Some(r.e.started.elapsed() + Duration::from_secs(2));
         shot(&mut r, &dir, "reloaded");
         r.e.fresh = None;
@@ -115,9 +130,9 @@ fn png_scenarios() {
         }
         r.set(patch);
         shot(&mut r, &dir, "all");
-        r.e.zoom_at(Editor::canvas(&r.ui).center(), 0.25);
+        r.e.zoom_at(r.e.canvas(&r.ui).center(), 0.25);
         shot(&mut r, &dir, "far");
-        r.e.zoom_at(Editor::canvas(&r.ui).center(), 2.0);
+        r.e.zoom_at(r.e.canvas(&r.ui).center(), 2.0);
         shot(&mut r, &dir, "near");
         r.set(Patch {
             name: "empty".into(),

@@ -3,12 +3,10 @@ use crate::look::{paint::HeaderKey, signs};
 
 impl Editor {
     pub(super) fn discard(&self) -> Option<HeaderKey> {
-        self.confirm.map(|(open, _)| {
-            if open {
-                HeaderKey::Open
-            } else {
-                HeaderKey::New
-            }
+        self.confirm.and_then(|(target, _)| match target {
+            Confirm::New => Some(HeaderKey::New),
+            Confirm::Open => Some(HeaderKey::Open),
+            Confirm::Preset(_) => None,
         })
     }
 
@@ -30,6 +28,7 @@ impl Editor {
     pub(super) fn header_action(key: HeaderKey, a: Area) -> Action {
         match key {
             HeaderKey::New => Action::New,
+            HeaderKey::Drawer => Action::Drawer,
             HeaderKey::Open => Action::Open,
             HeaderKey::Save => Action::Save(false),
             HeaderKey::Reload => Action::Reload,
@@ -50,6 +49,7 @@ impl Editor {
         }
         let (en, ja) = match key {
             HeaderKey::New => ("New", "新規"),
+            HeaderKey::Drawer => ("Presets", "プリセット"),
             HeaderKey::Open => ("Open", "開く"),
             HeaderKey::Save => ("Save", "保存"),
             HeaderKey::Reload => ("Reload", "読み直す"),
@@ -100,7 +100,7 @@ impl Editor {
                 _ => {}
             }
         }
-        if Self::canvas(ui).contains(self.pointer) {
+        if self.canvas(ui).contains(self.pointer) {
             if let Some(s) = self.port_hit(patch, self.pointer, self.port_radius(), None) {
                 let m = patch.module(&s.port.module).unwrap();
                 let port = if s.output {

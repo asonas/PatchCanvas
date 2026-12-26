@@ -7,6 +7,7 @@ pub struct Options {
     pub size: (u32, u32),
     pub scale: f64,
     pub night: bool,
+    pub presets: bool,
     pub seconds: f64,
     pub select: Option<String>,
 }
@@ -16,6 +17,7 @@ impl Default for Options {
             size: (1280, 780),
             scale: 2.0,
             night: false,
+            presets: false,
             seconds: 2.0,
             select: None,
         }
@@ -46,6 +48,9 @@ pub fn render(file: &Path, out: &Path, options: &Options) -> Result<Duration, St
     let mut ui = Ui::for_tests::<crate::PatchCanvas>(grid.w as f64 * 2.0, grid.h as f64 * 2.0);
     ui.attach_instance_for_tests(h.instance().clone());
     let mut e = Editor::with_theme(&ui, options.night);
+    if options.presets {
+        e.toggle_drawer(&ui);
+    }
     if let Some(id) = &options.select {
         if shared.document.snapshot().patch.module(id).is_none() {
             return Err(format!("unknown module: {id}"));

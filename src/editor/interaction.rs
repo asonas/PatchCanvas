@@ -29,7 +29,7 @@ impl Editor {
                 _ => Cursor::Hand,
             };
         }
-        if Self::canvas(ui).contains(self.pointer) {
+        if self.canvas(ui).contains(self.pointer) {
             if let Some(snap) = &self.snapshot {
                 if self
                     .port_hit(&snap.patch, self.pointer, self.port_radius(), None)
@@ -57,12 +57,14 @@ impl Editor {
         let Some(s) = self.shared.clone() else {
             return;
         };
-        if !matches!(a, Action::New | Action::Open) {
+        if !matches!(a, Action::New | Action::Open | Action::Preset(_)) {
             self.confirm = None;
         }
         match a {
-            Action::New => self.destructive(false, ui),
-            Action::Open => self.destructive(true, ui),
+            Action::New => self.destructive(Confirm::New, ui),
+            Action::Open => self.destructive(Confirm::Open, ui),
+            Action::Drawer => self.toggle_drawer(ui),
+            Action::Preset(index) => self.destructive(Confirm::Preset(index), ui),
             Action::Save(as_new) => self.file(true, as_new, ui),
             Action::Undo => {
                 s.document.undo();
@@ -186,7 +188,7 @@ impl Editor {
             }
             self.commit_text(ui);
         }
-        let c = Self::canvas(ui);
+        let c = self.canvas(ui);
         if button == Button::Middle {
             self.cancel(ui);
             self.drag = Some(Drag::Pan {
@@ -213,7 +215,13 @@ impl Editor {
             if double
                 && matches!(
                     action,
-                    Action::New | Action::Open | Action::Add(_) | Action::Run | Action::Choice(..)
+                    Action::New
+                        | Action::Open
+                        | Action::Preset(_)
+                        | Action::Drawer
+                        | Action::Add(_)
+                        | Action::Run
+                        | Action::Choice(..)
                 )
             {
                 return;
@@ -451,7 +459,7 @@ impl Editor {
             Drag::Host { key, .. } => ui.end(key),
             Drag::Cable { fixed, removed } => {
                 let patch = s.document.snapshot().patch;
-                let target = if Self::canvas(ui).contains(point) {
+                let target = if self.canvas(ui).contains(point) {
                     self.target(&patch, &fixed)
                 } else {
                     None
@@ -480,8 +488,8 @@ impl Editor {
             }
             Drag::Add { kind, start } => {
                 if (point - start).length() < 4.0 {
-                    self.add(kind, self.world(Self::canvas(ui).center()), ui);
-                } else if Self::canvas(ui).contains(point) {
+                    self.add(kind, self.world(self.canvas(ui).center()), ui);
+                } else if self.canvas(ui).contains(point) {
                     self.add(kind, self.world(point), ui);
                 }
             }
@@ -550,7 +558,7 @@ impl Editor {
             } => {
                 self.confirm = None;
                 let point = Point::new(x as f32, y as f32);
-                let c = Self::canvas(ui);
+                let c = self.canvas(ui);
                 if c.contains(point) {
                     if modifiers.ctrl {
                         self.zoom_at(point, self.zoom * 1.1f32.powf(delta as f32));
@@ -572,13 +580,24 @@ impl Editor {
                 if self.typing.is_none() && modifiers.ctrl && key == Key::Character('O') && repeat {
                     return false;
                 }
-                if self.typing.is_none() && !(modifiers.ctrl && key == Key::Character('O')) {
+                let overlay = self.typing.is_some()
+                    || self.drag.is_some()
+                    || self.choices.is_some()
+                    || self.confirm.is_some();
+                if self.typing.is_none()
+                    && key != Key::Escape
+                    && !(modifiers.ctrl && key == Key::Character('O'))
+                {
                     self.confirm = None;
                 }
                 if self.typing.is_some() {
                     self.text_key(key, modifiers, ui);
                 } else if key == Key::Escape {
-                    self.cancel(ui);
+                    if overlay {
+                        self.cancel(ui);
+                    } else if self.drawer {
+                        self.toggle_drawer(ui);
+                    }
                 } else if !self.wants_key(key, modifiers) {
                     return false;
                 } else if matches!(key, Key::Delete | Key::Backspace) {
@@ -600,7 +619,7 @@ impl Editor {
                             }
                         }
                         'S' if modifiers.ctrl => self.file(true, modifiers.shift, ui),
-                        'O' if modifiers.ctrl => self.destructive(true, ui),
+                        'O' if modifiers.ctrl => self.destructive(Confirm::Open, ui),
                         'D' if modifiers.ctrl => self.duplicate(),
                         'A' if modifiers.ctrl => {
                             self.selected = self
@@ -615,7 +634,8 @@ impl Editor {
                             self.last_selected = self.selected.last().cloned();
                             self.cable = None;
                         }
-                        '0' if modifiers.ctrl => self.zoom_at(Self::canvas(ui).center(), 1.0),
+                        '0' if modifiers.ctrl => self.zoom_at(self.canvas(ui).center(), 1.0),
+                        'P' if !repeat => self.action(Action::Drawer, self.pointer, ui),
                         'L' => self.action(Action::Arrange, self.pointer, ui),
                         'F' => {
                             let p = self.snapshot.as_ref().unwrap().patch.clone();

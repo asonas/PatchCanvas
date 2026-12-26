@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeaderKey {
     New,
+    Drawer,
     Open,
     Save,
     Reload,
@@ -34,6 +35,7 @@ impl HeaderKey {
                 }
             }
             Self::Save => "save",
+            Self::Drawer => "drawer",
             Self::Reload => "reload",
             Self::Keep => "keep",
             Self::Undo => "undo",
@@ -58,6 +60,7 @@ pub struct Header<'a> {
     pub level: [f64; 2],
     pub peaks: Option<[f64; 2]>,
     pub dirty: bool,
+    pub drawer: bool,
     pub disk: bool,
     pub fresh: bool,
     pub run: bool,
@@ -76,6 +79,7 @@ impl Default for Header<'_> {
             level: [0.6, 0.56],
             peaks: None,
             dirty: false,
+            drawer: false,
             disk: false,
             fresh: false,
             run: true,
@@ -203,6 +207,16 @@ impl Painter<'_> {
             self.screen.rect(x - 6, 4, 2, 2, Ramp::Gate.shade(3));
         }
         x += 6;
+        key(
+            self,
+            HeaderKey::Drawer,
+            area(x, 2, 19, 18),
+            true,
+            head.drawer,
+            ICON,
+            &mut areas,
+        );
+        x += 25;
         let cells = if tight { 10 } else { 20 };
         let block = 42
             + if tight { 27 } else { 48 }
@@ -438,6 +452,64 @@ impl Painter<'_> {
         }
         areas
     }
+    pub fn drawer(
+        &mut self,
+        hot: Option<usize>,
+        now: Option<usize>,
+        bounce: f64,
+        bin: Option<usize>,
+    ) -> Vec<Area> {
+        let w = self.screen.w;
+        self.screen.rect(LEFT, TOP, w - LEFT, DRAWER, PANEL);
+        self.screen
+            .rect(LEFT, TOP + DRAWER - 3, w - LEFT, 2, PANEL_LO);
+        self.screen.rect(LEFT, TOP + DRAWER - 1, w - LEFT, 1, INK);
+        (0..11)
+            .map(|i| {
+                let a = drawer_cell(w, i);
+                let Area { x, y, w, h } = a;
+                let b = y + h;
+                let lit = now == Some(i);
+                self.screen.rect(x, b - 13, w, 13, INK);
+                self.screen.rect(
+                    x + 1,
+                    b - 12,
+                    w - 2,
+                    5,
+                    if lit { Ramp::Gate.shade(4) } else { PANEL_HI },
+                );
+                self.screen.rect(
+                    x + 1,
+                    b - 7,
+                    w - 2,
+                    5,
+                    if lit { Ramp::Gate.shade(3) } else { PANEL_LO },
+                );
+                if bin == Some(i) {
+                    self.screen
+                        .centred("bin", area(x, y, w, h - 12), Ramp::Gate.shade(2), QUIET);
+                } else {
+                    let up = if hot == Some(i) {
+                        2
+                    } else if lit {
+                        (3. * bounce).round_ties_even() as i32
+                    } else {
+                        0
+                    };
+                    super::super::toys::toy(i).draw(
+                        self.screen,
+                        (x + w.div_euclid(2)) as f64,
+                        (b - 8 - up) as f64,
+                        14f64.min(w as f64 * 0.31),
+                        if hot == Some(i) { 0. } else { -0.5 },
+                        0.46,
+                    );
+                }
+                a
+            })
+            .collect()
+    }
+
     pub fn footer(&mut self, foot: &Footer<'_>) -> ([Area; 8], Area) {
         let w = self.screen.w;
         let y = self.screen.h - BOTTOM;

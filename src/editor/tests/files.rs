@@ -47,7 +47,7 @@ fn edge_selection_actions_are_inside_the_canvas_and_clickable() {
     r.e.selected = vec!["osc".into()];
     r.e.last_selected = Some("osc".into());
     r.draw();
-    let c = Editor::canvas(&r.ui);
+    let c = r.e.canvas(&r.ui);
     for a in &r.e.hits {
         if matches!(a.action, Action::Duplicate | Action::Delete) {
             assert!(a.rect.x >= c.x + 2.0 && a.rect.y >= c.y + 2.0);

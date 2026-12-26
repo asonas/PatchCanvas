@@ -34,7 +34,7 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let usage = "usage: patch-tool picture FILE OUT.png [--size WxH] [--scale N] [--night] [--seconds S] [--select ID] | check FILE | render FILE OUT [--seconds N] [--rate N] [--note KEY@START+DURATION] [--macro N=VALUE] | icon OUT.png [SIZE] | modules";
+    let usage = "usage: patch-tool picture FILE OUT.png [--size WxH] [--scale N] [--night] [--presets] [--seconds S] [--select ID] | check FILE | render FILE OUT [--seconds N] [--rate N] [--note KEY@START+DURATION] [--macro N=VALUE] | icon OUT.png [SIZE] | modules";
     match args.first().map(String::as_str) {
         Some("icon") if (2..=3).contains(&args.len()) => {
             let size = args
@@ -49,6 +49,11 @@ fn run() -> Result<(), String> {
             let mut options = Options::default();
             let mut j = 3;
             while j < args.len() {
+                if args[j] == "--presets" {
+                    options.presets = true;
+                    j += 1;
+                    continue;
+                }
                 if args[j] == "--night" {
                     options.night = true;
                     j += 1;
