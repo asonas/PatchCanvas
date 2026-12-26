@@ -12,7 +12,7 @@ Ferritron 2.5.0 で作り、AU、VST3、CLAP、単体アプリになります。
 ## 動かす
 
 ```sh
-open "../patch-canvas-app/Patch Canvas.app"
+open "../patch-canvas-app-presets/Patch Canvas.app"
 ```
 
 開くとすぐに `echo_pluck` が鳴ります（最大で -15 dBFS ほど）。Space か、上の帯の三角の印で止まります。
@@ -20,7 +20,7 @@ open "../patch-canvas-app/Patch Canvas.app"
 別のパッチで開く時は、終了してから次のように指定します。
 
 ```sh
-open "../patch-canvas-app/Patch Canvas.app" --args "$PWD/patches/wind.patch"
+open "../patch-canvas-app-presets/Patch Canvas.app" --args "$PWD/patches/wind.patch"
 ```
 
 ## プリセット
