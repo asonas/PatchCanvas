@@ -188,8 +188,28 @@ fn baseline_lights_the_stage_until_saved_and_initial_editor_offers_presets() {
     ));
     r.s.document.save_as(&path).unwrap();
     check(&mut r, false);
+    assert!(!Editor::new(&r.ui).drawer);
     choose(&mut r, 5);
     assert!(r.s.document.snapshot().file.is_none());
     check(&mut r, true);
     std::fs::remove_file(path).unwrap();
+
+    // What an earlier version saved: its own default, which is no preset of this one.
+    let old =
+        r.s.document
+            .snapshot()
+            .patch
+            .to_text()
+            .replace("level = 6", "level = 0");
+    assert!(old.contains("level = 0"));
+    let state = crate::patch::StateText {
+        patch: old.clone(),
+        baseline: old,
+        dirty: false,
+        file: None,
+    }
+    .encode();
+    r.s.document.from_state(&state).unwrap();
+    assert!(r.s.document.snapshot().preset.is_none());
+    assert!(Editor::new(&r.ui).drawer);
 }

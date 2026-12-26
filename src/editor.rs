@@ -418,7 +418,7 @@ impl DotEditor for Editor {
         let mut e = Self::with_theme(ui, Self::load_theme(ui));
         if e.snapshot
             .as_ref()
-            .is_some_and(|s| !s.dirty && s.preset.is_some())
+            .is_some_and(|s| !s.dirty && s.file.is_none())
         {
             e.drawer = true;
             let p = e.snapshot.as_ref().unwrap().patch.clone();
